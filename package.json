@@ -1,0 +1,12 @@
+{
+  "name": "grafin-tidy",
+  "private": true,
+  "scripts": {
+    "build": "bash scripts/build.sh",
+    "deploy": "npm run build && tgcloud push",
+    "status": "tgcloud status"
+  },
+  "devDependencies": {
+    "@tgcloud/cli": "^0.3.0"
+  }
+}

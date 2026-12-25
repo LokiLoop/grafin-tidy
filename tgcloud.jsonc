@@ -1,0 +1,10 @@
+{
+  "static": {
+    "source": "dist",
+    "headers": [
+      { "path": "/sw.js", "set": { "Cache-Control": "no-cache" } },
+      { "path": "/index.html", "set": { "Cache-Control": "no-cache" } },
+      { "path": "/", "set": { "Cache-Control": "no-cache" } }
+    ]
+  }
+}
