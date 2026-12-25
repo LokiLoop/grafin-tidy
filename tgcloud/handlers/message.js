@@ -19,40 +19,60 @@ const TEXT_HELP = [
   '• После уборки комнаты сыграйте за Кузю в «Три в ряд», а затем ответьте на вопрос по книге — верный ответ закроет дело и откроет следующее.',
   '• Сложность игры («Уютная», «Сыщик», «Туман») меняется в настройках — шестерёнка в шапке игры.',
   '• Прогресс привязан к вашему Telegram ID, хранится в облаке Telegram и в защищённом serverless-хранилище.',
-  '• /rating — живой рейтинг сыщиков: дела, звёзды и находки. Таблица также есть в дневнике.',
+  '• /rating — живой рейтинг сыщиков: дела, звёзды и находки; /week — рейтинг за неделю. Таблица также есть в дневнике.',
 ].join('\n');
 
 const KEYBOARD = {
   inline_keyboard: [[{ text: 'Открыть игру', web_app: { url: APP_URL } }]],
 };
 
+function plural(n, one, few, many) {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
+}
+
 function ratingText(data) {
+  const weekly = data.scope === 'week';
+  const deals = (n) => `${n} ${plural(n, 'дело', 'дела', 'дел')}`;
+  const stars = (n) => `${n} ${plural(n, 'звезда', 'звезды', 'звёзд')}`;
   const lines = [
-    'Рейтинг сыщиков «Граф Аверин · Уютные дела»',
-    `В рейтинге: ${data.players} · закрыто дел: ${data.totalClosed} · звёзд: ${data.totalStars}`,
+    weekly ? 'Рейтинг сыщиков за неделю «Граф Аверин · Уютные дела»' : 'Рейтинг сыщиков «Граф Аверин · Уютные дела»',
+    weekly
+      ? `В рейтинге за неделю: ${deals(data.totalClosed)} · ${stars(data.totalStars)}`
+      : `В рейтинге: ${deals(data.totalClosed)} · ${stars(data.totalStars)}`,
     '',
   ];
   if (!data.top.length) {
-    lines.push('Пока никто не закрыл ни одного дела. Начните первым — /start откроет игру.');
+    lines.push(weekly
+      ? 'На этой неделе ещё никто не закрыл дело. Самое время начать — /start откроет игру.'
+      : 'Пока никто не закрыл ни одного дела. Начните первым — /start откроет игру.');
   } else {
     data.top.slice(0, 5).forEach((r) => {
       const medal = r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : `${r.rank}.`;
-      lines.push(`${medal} ${r.name} — ${r.closed} дел · ${r.stars} звёзд · ${r.secrets} находок${r.me ? ' · вы' : ''}`);
+      const extra = weekly ? '' : ` · ${r.secrets} ${plural(r.secrets, 'находка', 'находки', 'находок')}`;
+      lines.push(`${medal} ${r.name} — ${deals(r.closed)} · ${stars(r.stars)}${extra}${r.me ? ' · вы' : ''}`);
     });
-    if (data.me && data.me.rank > 5) lines.push('', `Ваше место: ${data.me.rank} — ${data.me.closed} дел · ${data.me.stars} звёзд`);
+    if (data.me && data.me.rank > 5) lines.push('', `Ваше место: ${data.me.rank} — ${deals(data.me.closed)} · ${stars(data.me.stars)}`);
   }
-  lines.push('', 'Открыть игру и посмотреть весь рейтинг — кнопка ниже.');
+  lines.push('', weekly
+    ? 'Неделя считается с понедельника по московскому времени. Открыть игру и посмотреть весь рейтинг — кнопка ниже.'
+    : 'Открыть игру и посмотреть весь рейтинг — кнопка ниже.');
   return lines.join('\n');
 }
 
 export default async function (message) {
   const chatId = message.chat.id;
   const text = (message.text || '').trim();
-  if (/^\/(rating|top)(@\w+)?(\s|$)/.test(text)) {
+  const cmd = /^\/(rating|top|week)(@\w+)?(\s|$)/.exec(text);
+  if (cmd) {
+    const scope = cmd[1] === 'week' ? 'week' : 'all';
     let body;
     try {
       const from = message.from && message.from.id != null ? { id: message.from.id } : null;
-      body = ratingText(await getLeaderboard(from ? String(from.id) : ''));
+      body = ratingText(await getLeaderboard(from ? String(from.id) : '', scope));
     } catch (err) {
       console.error(err);
       body = 'Рейтинг временно недоступен. Попробуйте чуть позже или откройте игру.';

@@ -3144,6 +3144,26 @@ html.low-fx .rating-row:hover { transform: none; }
 .toast-action:active { transform: scale(.95); }
 .toast-action:focus-visible { outline: 2px solid #f0cf8f; outline-offset: 2px; }
 
+.rating-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 10px; }
+.rating-scope {
+  display: inline-flex; padding: 3px; border-radius: 99px; flex: none;
+  background: rgba(140, 100, 55, .12); border: 1px solid rgba(140, 100, 55, .22);
+  box-shadow: inset 0 1px 2px rgba(60, 35, 15, .12);
+}
+.rating-scope-btn {
+  appearance: none; border: 0; cursor: pointer; padding: 7px 12px; border-radius: 99px;
+  background: transparent; color: #6f5a45; font-family: var(--body); font-size: 12px; font-weight: 700; line-height: 1.1;
+  white-space: nowrap; transition: color .2s ease, background .25s ease, box-shadow .25s ease, transform .18s ease;
+}
+.rating-scope-btn.is-active {
+  color: #2a1a10; background: linear-gradient(135deg, #fbf1dc, #e7cf9e);
+  box-shadow: 0 6px 12px -8px rgba(60, 35, 15, .65), inset 0 1px 0 rgba(255, 255, 255, .65);
+}
+.rating-scope-btn:focus-visible { outline: 2px solid #b8893f; outline-offset: 2px; }
+.rating-scope-btn:active { transform: scale(.96); }
+html.low-fx .rating-scope-btn { transition: none !important; }
+html.low-fx .rating-scope-btn:active { transform: none !important; }
+.rating-toolbar .rating-skel-pill { margin-right: 2px; }
 .rating-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-left: auto; }
 .rating-actions .btn { padding: 8px 12px; font-size: 12px; }
 .rating-share svg, .rating-refresh svg { width: 14px; height: 14px; flex: none; }
@@ -3164,6 +3184,8 @@ html.low-fx .toast-action:active { transform: none !important; }
 html.low-fx .nav-link, html.low-fx .sound-btn, html.low-fx .fs-btn, html.low-fx .settings-btn, html.low-fx .brand { transition: none !important; }
 html.low-fx .nav-link:active, html.low-fx .brand:active, html.low-fx .sound-btn:active, html.low-fx .fs-btn:active, html.low-fx .settings-btn:active { transform: none !important; }
 @media (max-width: 360px) {
+  .rating-scope { width: 100%; }
+  .rating-scope-btn { flex: 1 1 0; padding-inline: 8px; }
   .rating-actions { width: 100%; margin-left: 0; }
   .rating-actions .btn { flex: 1 1 0; padding-inline: 8px; }
 }

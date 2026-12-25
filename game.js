@@ -3033,16 +3033,23 @@
   /* ─────────────── Рейтинг сыщиков (Telegram Serverless + KV) ─────────────── */
 
   let ratingReq = 0;
+  let ratingScope = 'all';
 
-  function ratingSkeletonHTML() {
+  function ratingScopeHTML(scope = ratingScope) {
+    const btn = (id, label) => `<button class="rating-scope-btn${scope === id ? ' is-active' : ''}" type="button" data-action="rating-scope" data-scope="${id}" aria-pressed="${scope === id}">${label}</button>`;
+    return `<div class="rating-scope" role="group" aria-label="Период рейтинга">${btn('all', 'За всё время')}${btn('week', 'За неделю')}</div>`;
+  }
+
+  function ratingSkeletonHTML(scope = ratingScope) {
     return `<div class="rating-skeleton" role="status" aria-live="polite">
+      <div class="rating-toolbar">${ratingScopeHTML(scope)}<span class="rating-skel-pill"></span></div>
       <div class="rating-skel-head"><span class="rating-skel-line is-short"></span><span class="rating-skel-pill"></span></div>
       ${[0, 1, 2, 3, 4].map(() => `<div class="rating-skel-row"><span class="rating-skel-dot"></span><span class="rating-skel-line"></span><span class="rating-skel-pill"></span></div>`).join('')}
       <span class="sr-only">Загружаем рейтинг сыщиков…</span>
     </div>`;
   }
 
-  function ratingRowHTML(row, order) {
+  function ratingRowHTML(row, order, scope = ratingScope) {
     const raw = String(row.name || 'Сыщик');
     const name = escHtml(raw);
     const initial = escHtml((raw.trim().charAt(0) || 'С').toUpperCase());
@@ -3050,41 +3057,57 @@
     for (const ch of raw) tone = (tone + ch.charCodeAt(0)) % 6;
     const top = row.rank <= 3 ? ` is-top is-top-${row.rank}` : '';
     const medal = row.rank === 1 ? UI.crown || '№ 1' : row.rank === 2 ? '№ 2' : row.rank === 3 ? '№ 3' : String(row.rank);
+    const small = scope === 'week'
+      ? `${row.stars} ${pluralWord(row.stars, 'звезда', 'звезды', 'звёзд')} за неделю`
+      : `${row.stars} ${pluralWord(row.stars, 'звезда', 'звезды', 'звёзд')} · ${row.secrets} ${pluralWord(row.secrets, 'находка', 'находки', 'находок')}${row.ny ? ` · ${row.ny} новогодних` : ''}`;
     return `<li class="rating-row${row.me ? ' is-me' : ''}${top}" style="--i:${Math.min(order || 0, 12)}">
       <span class="rating-rank" aria-label="Место ${row.rank}">${medal}</span>
       <span class="rating-ava" aria-hidden="true" data-tone="${tone}">${initial}</span>
       <div class="rating-who">
         <b title="${name}">${name}${row.me ? '<em>вы</em>' : ''}</b>
-        <small>${row.stars} ${pluralWord(row.stars, 'звезда', 'звезды', 'звёзд')} · ${row.secrets} ${pluralWord(row.secrets, 'находка', 'находки', 'находок')}${row.ny ? ` · ${row.ny} новогодних` : ''}</small>
+        <small>${small}</small>
       </div>
       <div class="rating-score"><b>${row.closed}</b><span>${pluralWord(row.closed, 'дело', 'дела', 'дел')}</span></div>
     </li>`;
   }
 
-  function ratingBoardHTML(data) {
+  function ratingBoardHTML(data, scope = ratingScope) {
+    const weekly = scope === 'week';
     const rows = Array.isArray(data.top) ? data.top : [];
     const me = data.me;
     const inTop = me && rows.some((r) => r.me);
-    const meRow = me && !inTop ? `<li class="rating-me-sep" aria-hidden="true"><span>ваше место</span></li>${ratingRowHTML(me)}` : '';
+    const meRow = me && !inTop ? `<li class="rating-me-sep" aria-hidden="true"><span>ваше место</span></li>${ratingRowHTML(me, 0, scope)}` : '';
     let stamp = '';
     try {
       if (data.updatedAt) stamp = ' · обновлено ' + new Date(data.updatedAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
     } catch (err) { stamp = ''; }
-    return `<div class="rating-summary">
-        <div class="rating-pills">
-          <span class="rating-pill"><b>${data.players || 0}</b> ${pluralWord(data.players || 0, 'сыщик', 'сыщика', 'сыщиков')}</span>
-          <span class="rating-pill"><b>${data.totalClosed || 0}</b> ${pluralWord(data.totalClosed || 0, 'дело', 'дела', 'дел')}</span>
-          <span class="rating-pill"><b>${data.totalStars || 0}</b> ${pluralWord(data.totalStars || 0, 'звезда', 'звезды', 'звёзд')}</span>
-        </div>
+    let weekLabel = '';
+    try {
+      const start = Number(data.weekStart);
+      if (start) weekLabel = new Date(start).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' });
+    } catch (err) { weekLabel = ''; }
+    const note = weekly
+      ? `Рейтинг обновляется после каждого сохранения${stamp}. Неделя${weekLabel ? ' с ' + weekLabel : ''} по московскому времени; в таблице — первые 50 сыщиков недели по закрытым делам и звёздам.`
+      : `Рейтинг обновляется после каждого сохранения${stamp}. В таблице — первые 50 сыщиков по числу закрытых дел, звёздам и находкам.`;
+    const emptyText = weekly
+      ? '<b>На этой неделе пока пусто</b><p>Закройте дело — и ваше имя появится в недельной таблице сыщиков.</p>'
+      : '<b>Рейтинг пока пуст</b><p>Закройте первое дело — и ваше имя появится в таблице сыщиков.</p>';
+    return `<div class="rating-toolbar">
+        ${ratingScopeHTML(scope)}
         <div class="rating-actions">
           <button class="btn btn-sm btn-ghost rating-share" type="button" data-action="share-rating">${UI.share || ''} Позвать друга</button>
           <button class="btn btn-sm btn-ghost rating-refresh" type="button" data-action="refresh-rating">${UI.replay || ''} Обновить</button>
         </div>
       </div>
+      <div class="rating-pills">
+        <span class="rating-pill"><b>${data.players || 0}</b> ${pluralWord(data.players || 0, 'сыщик', 'сыщика', 'сыщиков')}</span>
+        <span class="rating-pill"><b>${data.totalClosed || 0}</b> ${pluralWord(data.totalClosed || 0, 'дело', 'дела', 'дел')}</span>
+        <span class="rating-pill"><b>${data.totalStars || 0}</b> ${pluralWord(data.totalStars || 0, 'звезда', 'звезды', 'звёзд')}</span>
+      </div>
       ${rows.length
-        ? `<ol class="rating-list">${rows.map((r, i) => ratingRowHTML(r, i)).join('')}${meRow}</ol>`
-        : `<div class="rating-empty"><span class="rating-empty-star" aria-hidden="true">${UI.sparkle}</span><b>Рейтинг пока пуст</b><p>Закройте первое дело — и ваше имя появится в таблице сыщиков.</p></div>`}
-      <p class="rating-note">${UI.sparkle || ''} Рейтинг обновляется после каждого сохранения${stamp}. В таблице — первые 50 сыщиков по числу закрытых дел, звёздам и находкам.</p>`;
+        ? `<ol class="rating-list">${rows.map((r, i) => ratingRowHTML(r, i, scope)).join('')}${meRow}</ol>`
+        : `<div class="rating-empty"><span class="rating-empty-star" aria-hidden="true">${UI.sparkle}</span>${emptyText}</div>`}
+      <p class="rating-note">${UI.sparkle || ''} ${note}</p>`;
   }
 
   function shareRating() {
@@ -3122,8 +3145,9 @@
     </div>`;
   }
 
-  function ratingErrorHTML() {
-    return `<div class="rating-empty is-error">
+  function ratingErrorHTML(scope = ratingScope) {
+    return `<div class="rating-toolbar">${ratingScopeHTML(scope)}</div>
+      <div class="rating-empty is-error">
       <span class="rating-empty-star" aria-hidden="true">${UI.sparkle}</span>
       <b>Не удалось получить рейтинг</b>
       <p>Сервер не ответил. Проверьте соединение и попробуйте ещё раз.</p>
@@ -3138,18 +3162,19 @@
     if (panel && panel.hidden) return;
     if (!isTg() || !tgServerless()) { board.innerHTML = ratingFallbackHTML(); return; }
     const token = ++ratingReq;
+    const scope = ratingScope;
     const hasBoard = !!board.querySelector('.rating-list, .rating-empty:not(.is-error)');
     if (soft && hasBoard) {
       const btn = board.querySelector('.rating-refresh');
       if (btn) { btn.classList.add('is-loading'); btn.disabled = true; }
     } else {
-      board.innerHTML = ratingSkeletonHTML();
+      board.innerHTML = ratingSkeletonHTML(scope);
     }
-    serverCall('leaderboard', {}, 7000).then((res) => {
+    serverCall('leaderboard', scope === 'week' ? { scope: 'week' } : {}, 7000).then((res) => {
       if (token !== ratingReq) return;
       const cur = document.querySelector('[data-rating]');
       if (!cur) return;
-      cur.innerHTML = res && Array.isArray(res.top) ? ratingBoardHTML(res) : ratingErrorHTML();
+      cur.innerHTML = res && Array.isArray(res.top) ? ratingBoardHTML(res, scope) : ratingErrorHTML(scope);
     });
   }
 
@@ -5664,6 +5689,11 @@
       case 'open-ny-completion': sfx.click(); openNyCompletion(Number(actEl.dataset.n)); break;
       case 'archive-tab': sfx.click(); openArchiveTab(actEl.dataset.tab); break;
       case 'refresh-rating': sfx.click(); loadRating(true); break;
+      case 'rating-scope': {
+        const sc = actEl.dataset.scope === 'week' ? 'week' : 'all';
+        if (sc !== ratingScope) { sfx.click(); ratingScope = sc; loadRating(false); }
+        break;
+      }
       case 'share-rating': sfx.click(); shareRating(); break;
       case 'card-open': openCardModal(actEl.dataset.level); break;
       case 'secret': openSecret(actEl); break;

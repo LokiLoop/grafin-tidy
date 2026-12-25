@@ -4,5 +4,6 @@ import { getLeaderboard } from '../lib/players.js';
 export default async function (input, ctx) {
   const user = ctx.initData && ctx.initData.user;
   const uid = user && user.id != null ? String(user.id) : '';
-  return getLeaderboard(uid);
+  const scope = input && input.scope === 'week' ? 'week' : 'all';
+  return getLeaderboard(uid, scope);
 }

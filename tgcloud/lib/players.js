@@ -2,6 +2,15 @@
 import { kv } from 'sdk';
 
 const PLAYER_PREFIX = 'grafin:player:';
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const MSK_OFFSET = 3 * 60 * 60 * 1000;
+
+// Начало текущей недели по московскому времени (понедельник 00:00 МСК).
+export function weekStart(now = Date.now()) {
+  const d = new Date(now + MSK_OFFSET);
+  const day = (d.getUTCDay() + 6) % 7;
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day) - MSK_OFFSET;
+}
 
 export function displayName(user) {
   const first = String((user && user.first_name) || '').trim().slice(0, 24);
@@ -29,6 +38,24 @@ export function summarize(state) {
   };
 }
 
+// Недельная сводка: считаем только дела, закрытые в окне [start, start + 7 дней).
+export function summarizeWeek(state, start = weekStart()) {
+  const results = state && state.results && typeof state.results === 'object' ? state.results : {};
+  const ids = Object.keys(results);
+  const end = start + WEEK_MS;
+  let closed = 0;
+  let stars = 0;
+  for (const id of ids) {
+    const r = results[id];
+    const at = Number(r && r.completedAt) || 0;
+    if (at >= start && at < end) {
+      closed += 1;
+      stars += Math.max(1, Math.min(3, Math.floor(Number(r && r.stars)) || 1));
+    }
+  }
+  return { start, closed, stars };
+}
+
 // Сохраняет публичную сводку игрока. Игроки без закрытых дел в рейтинг не попадают.
 export async function recordPlayer(user, state) {
   if (!user || user.id == null) return;
@@ -46,12 +73,15 @@ export async function recordPlayer(user, state) {
     stars: sum.stars,
     secrets: sum.secrets,
     ny: sum.ny,
+    week: summarizeWeek(state),
     ts: Number(state && state.ts) || Date.now(),
   };
   try { await kv.set(key, row); } catch (err) { console.error(err); }
 }
 
-export async function getLeaderboard(uid) {
+export async function getLeaderboard(uid, scope = 'all') {
+  const weekly = scope === 'week';
+  const start = weekStart();
   const rows = [];
   let cursor = null;
   for (let page = 0; page < 4; page += 1) {
@@ -61,13 +91,17 @@ export async function getLeaderboard(uid) {
       if (!value || typeof value !== 'object') continue;
       const closed = Math.max(0, Math.floor(Number(value.closed)) || 0);
       if (!closed) continue;
+      const wk = value.week && typeof value.week === 'object' ? value.week : null;
+      const wClosed = wk && Number(wk.start) === start ? Math.max(0, Math.floor(Number(wk.closed)) || 0) : 0;
+      const wStars = wk && Number(wk.start) === start ? Math.max(0, Math.floor(Number(wk.stars)) || 0) : 0;
+      if (weekly && !wClosed) continue;
       rows.push({
         uid: key.slice(PLAYER_PREFIX.length),
         name: String(value.name || 'Сыщик').slice(0, 32),
-        closed,
-        stars: Math.max(0, Math.floor(Number(value.stars)) || 0),
-        secrets: Math.max(0, Math.floor(Number(value.secrets)) || 0),
-        ny: Math.max(0, Math.floor(Number(value.ny)) || 0),
+        closed: weekly ? wClosed : closed,
+        stars: weekly ? wStars : Math.max(0, Math.floor(Number(value.stars)) || 0),
+        secrets: weekly ? 0 : Math.max(0, Math.floor(Number(value.secrets)) || 0),
+        ny: weekly ? 0 : Math.max(0, Math.floor(Number(value.ny)) || 0),
         ts: Number(value.ts) || 0,
       });
     }
@@ -84,5 +118,5 @@ export async function getLeaderboard(uid) {
   const me = idx >= 0
     ? { rank: idx + 1, name: rows[idx].name, closed: rows[idx].closed, stars: rows[idx].stars, secrets: rows[idx].secrets, ny: rows[idx].ny, me: true }
     : null;
-  return { top, me, players: rows.length, totalClosed, totalStars, updatedAt: Date.now() };
+  return { scope: weekly ? 'week' : 'all', weekStart: start, top, me, players: rows.length, totalClosed, totalStars, updatedAt: Date.now() };
 }
