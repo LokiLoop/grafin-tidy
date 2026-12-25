@@ -2073,6 +2073,147 @@
     return { href: `#play/${next.id}`, label: 'Начать расследование' };
   }
 
+  const DECOR = {
+    spark: UI.sparkle,
+    star: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.6l2.9 5.9 6.5.95-4.7 4.58 1.11 6.47L12 17.45 6.19 20.5 7.3 14.03 2.6 9.45l6.5-.95L12 2.6z"/></svg>',
+    paw: UI.paw,
+    book: UI.book,
+    search: UI.search,
+    feather: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.7 3.3c-5.9.4-11.2 3.7-13.5 9.3-.8 1.9-1 4-.8 5.8L4.1 20.9l1.4 1.2 2.3-2.4c1.9.2 4-.1 5.8-1 5.6-2.4 8.8-7.6 9.1-13.4.04-.9-.3-2-2-2z"/><path d="M6.6 19.3c1.2-4.6 4.2-8.6 8.8-11.2-3.5 2.9-5.9 6.5-7.1 10.8l-1.7.4z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" opacity=".65"/></svg>',
+    key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.4" cy="16" r="3.6"/><path d="m10 13.4 8.6-8.6M16.1 7.3l2.5 2.5M13.6 9.8l2.2 2.2"/></svg>',
+    letter: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.6" width="18" height="12.8" rx="2.2"/><path d="m3.9 7.2 8.1 5.9 8.1-5.9"/></svg>',
+    cup: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.2h11.6v5.2a4.4 4.4 0 0 1-4.4 4.4H8.4A4.4 4.4 0 0 1 4 14.4V9.2z"/><path d="M15.6 10.7h1.6a2.6 2.6 0 0 1 0 5.2h-1.6M7.6 6.3c-.7.9.7 1.4 0 2.4M10.8 6.3c-.7.9.7 1.4 0 2.4"/></svg>',
+    yarn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="10.8" cy="11.6" r="7.4"/><path d="M5.4 7.1c3.4 2.7 7.1 6 9.1 11.2M4.2 13c3.9-.9 8.5-2.7 12.3-2.5M8.6 4.8c1 3.4 4.1 6.5 7.8 7.9"/><path d="M17.4 17.2c2 1.2 2.4 2.4 1.6 3.5"/></svg>',
+    bauble: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 2.6v2.6"/><rect x="9.8" y="4.7" width="4.4" height="2.3" rx=".8" fill="currentColor" stroke="none"/><circle cx="12" cy="14" r="6.1"/><path d="M8.8 11.9c1.3-1.2 3.3-1.6 5.5-.7M9.1 16.3c1.8.8 4.1.6 5.7-.9" opacity=".6"/></svg>',
+    snow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.4v19.2M3.7 7.2l16.6 9.6M20.3 7.2 3.7 16.8"/><path d="M9.4 4.1 12 6.6l2.6-2.5M9.4 19.9 12 17.4l2.6 2.5M4.7 9.8l.4-3.7 3.6.3M19.3 14.2l-.4 3.7-3.6-.3M19.3 9.8 18.9 6.1l-3.6.3M4.7 14.2l.4 3.7 3.6-.3"/></svg>',
+  };
+
+  /* [иконка, x%, y%, размер, dx, dy, длительность, задержка, поворот0, поворот2, поворот3, прозрачность, второй цвет] */
+  const MOTIFS = {
+    home: [
+      ['cup', 6, 68, 46, 18, -20, 30, -8, -6, 5, -3, .2],
+      ['paw', 88, 20, 34, -16, 24, 26, -12, 16, -8, 22, .24, 1],
+      ['spark', 78, 68, 26, 14, -20, 22, -4, 0, 20, 40, .3],
+      ['key', 14, 22, 38, 20, 16, 34, -18, -20, 8, -10, .18, 1],
+      ['letter', 72, 12, 40, -14, 22, 32, -6, 8, -6, -14, .17],
+      ['book', 90, 78, 40, -18, -16, 36, -22, -10, 6, 10, .18, 1],
+      ['glow', 22, 36, 14, 26, -22, 14, -2, 0, 0, 0, .5],
+      ['glow', 62, 52, 10, -22, -30, 17, -9, 0, 0, 0, .45, 1],
+      ['glow', 84, 40, 12, 18, 20, 19, -5, 0, 0, 0, .4],
+      ['glow', 44, 78, 9, -16, -24, 16, -11, 0, 0, 0, .4, 1],
+    ],
+    cases: [
+      ['search', 64, 11, 44, -16, 20, 32, -10, 14, -10, 4, .3, 1],
+      ['paw', 89, 5, 34, -12, 18, 28, -6, 18, -8, 20, .28, 1],
+      ['spark', 60, 23, 26, 14, -16, 24, -8, 0, 24, 48, .34],
+      ['key', 2, 18, 38, 14, 18, 32, -14, -18, 10, 24, .26],
+      ['feather', 1, 46, 46, 16, -20, 36, -20, 18, -12, 6, .22],
+      ['letter', 96, 38, 36, -14, 16, 34, -16, -8, 6, 12, .24, 1],
+      ['paw', 97, 72, 32, -12, -16, 30, -4, 14, -8, -18, .24],
+      ['glow', 22, 20, 12, 24, -22, 15, -3, 0, 0, 0, .48],
+      ['glow', 72, 16, 10, -20, 18, 18, -8, 0, 0, 0, .44, 1],
+      ['glow', 94, 52, 13, 16, -24, 16, -12, 0, 0, 0, .42],
+    ],
+    archive: [
+      ['feather', 57, 12, 46, 18, 20, 34, -9, -16, 8, 18, .26],
+      ['book', 93, 17, 44, -16, 18, 38, -15, 10, -6, -12, .24, 1],
+      ['key', 3, 24, 40, 16, 16, 32, -4, 16, -10, 6, .24],
+      ['letter', 88, 6, 38, -14, 16, 36, -22, -8, 8, 14, .22, 1],
+      ['spark', 71, 9, 26, 12, -14, 24, -7, 0, 20, 40, .32],
+      ['paw', 3, 78, 32, 14, -18, 30, -11, 18, -10, 4, .24, 1],
+      ['feather', 96, 82, 42, -14, -18, 40, -18, 24, -14, 4, .22, 1],
+      ['cup', 63, 92, 36, 12, -14, 36, -16, -6, 6, -2, .2],
+      ['glow', 30, 14, 22, 26, -20, 20, -4, 0, 0, 0, .34],
+      ['glow', 85, 10, 16, -20, 18, 24, -10, 0, 0, 0, .32, 1],
+      ['glow', 8, 58, 14, 16, -20, 17, -6, 0, 0, 0, .3],
+    ],
+    book: [
+      ['feather', 7, 20, 46, 16, 20, 34, -8, -14, 8, 16, .24],
+      ['feather', 91, 76, 42, -16, -18, 38, -20, 18, -10, -2, .22, 1],
+      ['book', 90, 14, 40, -14, 18, 36, -14, 10, -6, -10, .2, 1],
+      ['spark', 82, 48, 24, 12, -18, 24, -5, 0, 20, 40, .3],
+      ['letter', 6, 80, 38, 16, -16, 34, -16, -8, 6, 12, .22, 1],
+      ['glow', 24, 32, 26, 24, -20, 24, -6, 0, 0, 0, .28],
+      ['glow', 72, 66, 20, -18, -22, 22, -12, 0, 0, 0, .26, 1],
+    ],
+    play: [
+      ['paw', 36, 4, 32, 14, 18, 30, -9, -16, 8, 20, .24, 1],
+      ['search', 74, 3, 38, -14, 16, 34, -6, 14, -8, 4, .22],
+      ['spark', 96, 8, 26, 10, -14, 24, -4, 0, 20, 40, .28],
+      ['key', 2, 24, 36, 14, 16, 32, -12, -16, 10, 24, .22],
+      ['feather', 97, 74, 44, -14, -16, 38, -19, 16, -10, 4, .2, 1],
+      ['paw', 2, 84, 32, 12, -16, 30, -4, -18, 10, -4, .22, 1],
+      ['cup', 2, 54, 30, 12, -14, 36, -15, -6, 6, -2, .18],
+      ['glow', 42, 5, 10, 18, -16, 16, -3, 0, 0, 0, .42],
+      ['glow', 97, 40, 12, -14, -18, 19, -9, 0, 0, 0, .42, 1],
+      ['glow', 40, 88, 10, 14, -22, 18, -13, 0, 0, 0, .36],
+    ],
+    kuzia: [
+      ['yarn', 88, 4, 42, -14, 16, 32, -7, -12, 10, 22, .26],
+      ['paw', 62, 8, 30, -12, 16, 28, -12, 16, -8, 22, .24, 1],
+      ['star', 3, 6, 28, 12, 16, 26, -8, 0, 18, 34, .3, 1],
+      ['yarn', 97, 68, 42, -14, -14, 36, -20, 14, -10, -18, .22, 1],
+      ['paw', 2, 74, 34, 12, -18, 30, -4, -18, 10, -4, .22],
+      ['spark', 96, 42, 24, 10, -14, 22, -10, 0, 24, 44, .28],
+      ['cup', 93, 48, 30, -10, 14, 38, -16, 6, -6, 8, .16],
+      ['star', 78, 92, 24, 10, -14, 24, -6, 0, 18, 34, .26],
+      ['glow', 40, 4, 10, 16, -14, 16, -2, 0, 0, 0, .42],
+      ['glow', 97, 34, 12, -14, 18, 19, -8, 0, 0, 0, .42, 1],
+      ['glow', 6, 58, 9, 12, -18, 17, -11, 0, 0, 0, .36],
+    ],
+    newyear: [
+      ['bauble', 5, 14, 52, 16, 20, 34, -8, -10, 8, 16, .38],
+      ['star', 89, 10, 34, -14, 16, 26, -12, 10, -8, -18, .4, 1],
+      ['bauble', 94, 66, 44, -16, -16, 38, -18, 12, -8, -16, .34, 1],
+      ['star', 7, 74, 30, 14, -18, 28, -5, -8, 14, 26, .38],
+      ['spark', 80, 48, 26, 12, -16, 22, -7, 0, 20, 40, .42, 1],
+      ['bauble', 34, 7, 38, 12, 16, 36, -14, 8, -6, -12, .28],
+      ['star', 56, 12, 26, 10, 14, 30, -16, 0, 18, 32, .34, 1],
+      ['paw', 20, 88, 32, 14, -16, 32, -20, -14, 8, 18, .26, 1],
+      ['glow', 18, 36, 20, 22, -20, 18, -4, 0, 0, 0, .45],
+      ['glow', 76, 30, 16, -18, 20, 22, -10, 0, 0, 0, .4, 1],
+      ['glow', 58, 82, 18, 14, -24, 20, -6, 0, 0, 0, .38],
+    ],
+    memory: [
+      ['paw', 6, 20, 40, 16, 20, 30, -8, -14, 8, 18, .26],
+      ['paw', 92, 74, 36, -14, -18, 34, -18, 14, -8, -16, .24, 1],
+      ['bauble', 92, 16, 44, -16, 18, 36, -12, 10, -8, -14, .3],
+      ['star', 7, 76, 32, 14, -16, 26, -5, -8, 14, 28, .34, 1],
+      ['spark', 82, 50, 24, 12, -16, 24, -7, 0, 20, 40, .36],
+      ['bauble', 30, 86, 36, 12, -16, 34, -16, 8, -6, -10, .24, 1],
+      ['star', 52, 8, 26, 10, 14, 28, -10, 0, 18, 32, .32],
+      ['glow', 20, 40, 20, 20, -22, 20, -5, 0, 0, 0, .38],
+      ['glow', 74, 32, 16, -16, 18, 22, -11, 0, 0, 0, .36, 1],
+    ],
+  };
+
+  function ambientMotifsHTML(kind) {
+    const out = (MOTIFS[kind] || []).map((m) => {
+      const [n, x, y, s, dx, dy, du, d, r0, r2, r3, o, alt] = m;
+      if (n === 'glow') {
+        return `<span class="amb-glow${alt ? ' is-b' : ''}" style="--x:${x}%;--y:${y}%;--s:${s}px;--dx:${dx}px;--dy:${dy}px;--du:${du}s;--d:${d}s;--o:${o}"></span>`;
+      }
+      return `<span class="amb-motif${alt ? ' is-b' : ''}" style="--x:${x}%;--y:${y}%;--s:${s}px;--dx:${dx}px;--dy:${dy}px;--du:${du}s;--d:${d}s;--r0:${r0}deg;--r2:${r2}deg;--r3:${r3}deg;--o:${o}">${DECOR[n]}</span>`;
+    });
+    if (kind === 'newyear' || kind === 'memory') {
+      const count = kind === 'newyear' ? 15 : 12;
+      for (let i = 0; i < count; i++) {
+        const x = (i * 29 + 5) % 94 + 2, sz = 12 + (i % 4) * 6;
+        const d = (i * 7) % 22, du = 15 + (i * 5) % 13;
+        const dx = (i % 2 ? 1 : -1) * (18 + (i * 11) % 40);
+        const o = .42 + (i % 3) * .14;
+        const gold = i % 4 === 0 ? ' is-gold' : '';
+        if (i % 2) {
+          const y = 8 + (i * 23 + 11) % 80;
+          out.push(`<span class="amb-snow is-drift${gold}" style="--x:${x}%;--y:${y}%;--s:${Math.max(10, sz - 4)}px;--dx:${dx}px;--du:${10 + (i * 3) % 9}s;--d:-${d}s;--o:${o}">${DECOR.snow}</span>`);
+        } else {
+          out.push(`<span class="amb-snow${gold}" style="--x:${x}%;--s:${sz}px;--dx:${dx}px;--du:${du}s;--d:-${d}s;--o:${o}">${DECOR.snow}</span>`);
+        }
+      }
+    }
+    return out.join('');
+  }
+
   function ambientHTML(kind) {
     if (lowFxOn()) return '';
     const dark = kind === 'home' || kind === 'cases';
@@ -2086,7 +2227,7 @@
     const shoot = dark
       ? '<span class="amb-shoot" style="--x:52%;--y:7%;--du:11s;--d:-3s"></span><span class="amb-shoot" style="--x:74%;--y:22%;--du:17s;--d:-11s"></span>'
       : '';
-    return `<div class="ambient" aria-hidden="true"><span class="amb a1"></span><span class="amb a2"></span><span class="amb a3"></span><span class="amb-beams"><span class="beam b1"></span><span class="beam b2"></span><span class="beam b3"></span></span><span class="amb-dust">${dust.join('')}</span>${shoot}</div>`;
+    return `<div class="ambient amb-${kind}" aria-hidden="true"><span class="amb a1"></span><span class="amb a2"></span><span class="amb a3"></span><span class="amb-beams"><span class="beam b1"></span><span class="beam b2"></span><span class="beam b3"></span></span><span class="amb-dust">${dust.join('')}</span>${shoot}${ambientMotifsHTML(kind)}</div>`;
   }
 
   function homeHTML() {
@@ -2454,6 +2595,7 @@
       ctaLabel = 'Новогодние дела скоро появятся';
     }
     return `<div class="page page-newyear page-nyhub">
+      ${ambientHTML('newyear')}
       <div class="ny-wrap ny-hub-wrap">
         <div class="ny-top">
           <a class="btn btn-ghost btn-sm" href="#home">${UI.arrowLeft} На главную</a>
@@ -2483,6 +2625,7 @@
     const won = nyDone(level.id);
     const pairs = Array.isArray(cfg.pairs) ? cfg.pairs : [];
     return `<div class="page page-newyear page-memory">
+      ${ambientHTML('memory')}
       <div class="mem-wrap">
         <div class="ny-top">
           <a class="back-link" href="#newyear/${level.n}/kuzia">${UI.arrowLeft} К «Трём в ряд»</a>
@@ -2931,7 +3074,7 @@
   function bookReaderHTML(level, story) {
     const partShort = String(PARTS[level.part] || 'Часть').split(' · ')[0];
     return `<div class="page page-book">
-      ${ambientHTML('archive')}
+      ${ambientHTML('book')}
       <div class="book-reader">
         <div class="book-reader-bar">
           <a class="book-reader-back" href="#archive/book">${UI.arrowLeft}<span>${UI.book} К книге</span></a>
@@ -3333,7 +3476,7 @@
       : `<div class="pill" id="pill">Разобрано <b>${placedCount}</b> из ${totalItems}</div>`;
 
     return `<div class="page page-play${ny ? ' page-nyplay' : ''}">
-      ${ambientHTML('play')}
+      ${ambientHTML(ny ? 'newyear' : 'play')}
       <div class="play">
         <div class="play-top">
           ${backLink}
@@ -4310,7 +4453,7 @@
     const modeBtns = Object.values(DIFFICULTIES).map((d) => `<button class="kz-mode${d.id === diff.id ? ' is-active' : ''}" type="button" data-action="set-difficulty" data-diff="${d.id}" aria-pressed="${d.id === diff.id}" title="${d.desc}">${d.tag}</button>`).join('');
     const noseWord = cfg.nose === 1 ? 'нюх' : 'нюха';
     return `<div class="page page-kuzia${ny ? ' page-nykuzia' : ''}">
-      ${ambientHTML('play')}
+      ${ambientHTML(ny ? 'newyear' : 'kuzia')}
       <div class="kuzia">
         <div class="kuzia-top">
           <a class="back-link" href="${backHref}">${UI.arrowLeft} ${backLabel}</a>
