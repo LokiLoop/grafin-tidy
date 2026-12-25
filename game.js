@@ -193,11 +193,24 @@
     return `<svg class="star${on ? ' is-on' : ''}${extra ? ' ' + extra : ''}" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false"${style ? ` style="${style}"` : ''}><path d="${STAR_PATH}"/></svg>`;
   }
 
+  function pageWord(n) {
+    const a = Math.abs(n) % 100, b = a % 10;
+    const word = a > 10 && a < 20 ? 'страниц' : b === 1 ? 'страница' : b >= 2 && b <= 4 ? 'страницы' : 'страниц';
+    return n + ' ' + word;
+  }
+
   function bookStory(id) {
     const s = BOOK_STORIES[id - 1];
     if (!s) return null;
-    if (typeof s === 'string') return { title: 'Рассказ ' + id, text: s };
-    return { title: s.title || ('Рассказ ' + id), text: s.text || '' };
+    const short = typeof s === 'string'
+      ? { title: 'Рассказ ' + id, text: s }
+      : { title: s.title || ('Рассказ ' + id), text: s.text || '' };
+    let pages = null;
+    try {
+      if (typeof window.BOOK_STORY_PAGES === 'function') pages = window.BOOK_STORY_PAGES(id);
+    } catch (err) { pages = null; }
+    if (!Array.isArray(pages) || !pages.length) pages = [[short.text]];
+    return { title: short.title, text: short.text, pages, pageCount: pages.length };
   }
 
   function kuziaStory(level) {
@@ -551,6 +564,11 @@
     if (modal) { closeModal(); return; }
     if (currentRoute.name === 'play') { location.hash = '#cases'; return; }
     if (currentRoute.name === 'kuzia') { location.hash = '#play/' + currentRoute.id; return; }
+    if (currentRoute.name === 'book') {
+      const page = currentRoute.page || 1;
+      location.hash = page > 1 ? `#book/${currentRoute.id}/${page - 1}` : '#archive/book';
+      return;
+    }
     if (currentRoute.name === 'newyear') {
       const n = currentRoute.n;
       if (!n) { location.hash = '#home'; return; }
@@ -1394,9 +1412,10 @@
     const lastStory = level.id === LEVELS.length;
     const retelling = ret
       ? `<div class="book-unlock${lastStory ? ' is-finale' : ''}">
-          <div class="book-unlock-top"><span class="book-unlock-kicker">${UI.book} Краткий пересказ · Рассказ ${level.id} из ${LEVELS.length}</span><span class="book-unlock-part">${String(PARTS[level.part] || 'Часть').split(' · ')[0]}${lastStory ? ' · Финал' : ''}</span></div>
+          <div class="book-unlock-top"><span class="book-unlock-kicker">${UI.book} Книга · Рассказ ${level.id} из ${LEVELS.length} · ${pageWord(ret.pageCount)}</span><span class="book-unlock-part">${String(PARTS[level.part] || 'Часть').split(' · ')[0]}${lastStory ? ' · Финал' : ''}</span></div>
           <h3 class="book-unlock-title">${ret.title}</h3>
           <p class="book-unlock-text">${ret.text}</p>
+          <a class="btn btn-ghost btn-sm book-unlock-read" href="#book/${level.id}/1">${UI.book} Читать рассказ полностью ${UI.arrowRight}</a>
           ${lastStory ? '<p class="book-finale-note">На этом книга заканчивается — все 300 рассказов собраны.</p>' : '<p class="book-unlock-note">Следующий рассказ откроется после закрытия дела № ' + (level.id + 1) + '.</p>'}
         </div>`
       : '';
@@ -1517,6 +1536,7 @@
         <div class="quiz-read">
           <div class="quiz-read-top"><span>${UI.book} Рассказ № ${level.id}</span><b>${q.title}</b></div>
           <p>${story ? story.text : ''}</p>
+          <a class="quiz-read-more" href="#book/${level.id}/1">${UI.book} Читать рассказ полностью${story && story.pageCount ? ` · ${pageWord(story.pageCount)}` : ''} ${UI.arrowRight}</a>
         </div>
         <div class="deduct quiz" id="quiz">
           <div class="deduct-head"><span class="deduct-ico" aria-hidden="true">?</span><h3>Вопрос по книге</h3></div>
@@ -1928,21 +1948,22 @@
   function bookCardHTML(L) {
     const open = isClosed(L.id);
     const total = LEVELS.length;
-    const story = bookStory(L.id);
     const finale = L.id === total;
     if (!open) {
       return `<article class="book-card is-locked">
         <div class="book-card-top"><span class="book-no">Рассказ ${L.id} из ${total}</span><span class="book-lock" aria-hidden="true">${UI.lock}</span></div>
         <h3 class="book-title">Закрыто до дела № ${L.id}</h3>
-        <p class="book-text">Краткий пересказ откроется, когда дело № ${L.id} будет закрыто верным ответом на вопрос по книге.</p>
+        <p class="book-text">Рассказ откроется, когда дело № ${L.id} будет закрыто верным ответом на вопрос по книге.</p>
       </article>`;
     }
+    const story = bookStory(L.id);
     const partShort = String(PARTS[L.part] || 'Часть').split(' · ')[0];
     return `<article class="book-card${finale ? ' is-finale' : ''}"${finale ? ' id="book-finale"' : ''}>
       <div class="book-card-top"><span class="book-no">Рассказ ${L.id} из ${total}</span><span class="book-part">${partShort}${finale ? ' · Финал' : ''}</span></div>
       <h3 class="book-title">${story ? story.title : 'Рассказ ' + L.id}</h3>
       <p class="book-text">${story ? story.text : ''}</p>
-      <div class="book-foot">${UI.book} Дело № ${L.id} · ${L.title}</div>
+      <div class="book-meta">${story ? pageWord(story.pageCount) : ''} · многостраничный рассказ</div>
+      <div class="book-foot"><span class="book-foot-case">${UI.book} Дело № ${L.id} · ${L.title}</span><a class="btn btn-primary btn-sm book-read-btn" href="#book/${L.id}/1">Читать ${UI.arrowRight}</a></div>
       ${finale ? '<p class="book-finale-note">Книга завершена: все 300 рассказов открыты.</p>' : ''}
     </article>`;
   }
@@ -2399,7 +2420,7 @@
           <div>
             <p class="eyebrow" style="color:#8a6432">Дневник сыщика</p>
             <h1 class="archive-title">Записки о делах</h1>
-            <p class="archive-lead">Пять разделов дневника: находки Кузи, 20 секретов Сеи и Фриды, выводы сыщика по книге, партии в «Кузины расследования» и пересказ романа в 300 рассказах. Переключайте вкладки — всё, что найдено, собрано и разгадано, остаётся под рукой.</p>
+            <p class="archive-lead">Пять разделов дневника: находки Кузи, 20 секретов Сеи и Фриды, выводы сыщика по книге, партии в «Кузины расследования» и роман в 300 многостраничных рассказах. Переключайте вкладки — всё, что найдено, собрано и разгадано, остаётся под рукой.</p>
           </div>
           <div class="archive-stats">
             ${stats.map((s) => `<div class="archive-stat"><b>${s[0]}</b><span>${s[1]}</span></div>`).join('')}
@@ -2422,7 +2443,7 @@
           <div class="kuzia-story-grid" data-list="kuzia" data-shown="${shown}">${kuziaCards}</div>
           ${listMoreHTML('kuzia', shown)}`)}
         ${panel('book', 'Книга за 300 рассказов', `
-          <div class="section-head"><h2>Книга за 300 рассказов</h2><p>Краткий пересказ романа открывается последовательно, по одному рассказу за каждое закрытое дело: ${closed} из ${LEVELS.length} открыто. На 300-м рассказе история заканчивается.</p></div>
+          <div class="section-head"><h2>Книга за 300 рассказов</h2><p>Роман в 300 многостраничных рассказах — по 4 страницы каждый — открывается последовательно, по одному рассказу за каждое закрытое дело: ${closed} из ${LEVELS.length} открыто. На 300-м рассказе история заканчивается.</p></div>
           <div class="book-grid" data-list="book" data-shown="${shown}">${bookCards}</div>
           ${listMoreHTML('book', shown)}`)}
         <div class="archive-reset">
@@ -2431,6 +2452,46 @@
         </div>
       </div>
       ${footerHTML(true)}
+    </div>`;
+  }
+
+  function bookReaderHTML(level, story, page) {
+    const total = story.pageCount;
+    const partShort = String(PARTS[level.part] || 'Часть').split(' · ')[0];
+    const raw = story.pages[page - 1];
+    const list = Array.isArray(raw) ? raw : [String(raw || '')];
+    const paras = list.map((p) => `<p>${p}</p>`).join('');
+    const dots = story.pages.map((_, i) => {
+      const n = i + 1;
+      const on = n === page;
+      return `<a class="book-dot${on ? ' is-active' : ''}" href="#book/${level.id}/${n}" aria-label="Страница ${n} из ${total}"${on ? ' aria-current="page"' : ''}>${n}</a>`;
+    }).join('');
+    const prev = page > 1
+      ? `<a class="btn btn-ghost btn-sm book-nav-btn" rel="prev" href="#book/${level.id}/${page - 1}">${UI.arrowLeft} Назад</a>`
+      : `<a class="btn btn-ghost btn-sm book-nav-btn" href="#archive/book">${UI.arrowLeft} К книге</a>`;
+    const next = page < total
+      ? `<a class="btn btn-primary btn-sm book-nav-btn" rel="next" href="#book/${level.id}/${page + 1}">Дальше ${UI.arrowRight}</a>`
+      : `<a class="btn btn-primary btn-sm book-nav-btn" href="#archive/book">К книге ${UI.arrowRight}</a>`;
+    return `<div class="page page-book">
+      ${ambientHTML('archive')}
+      <div class="book-reader">
+        <div class="book-reader-bar">
+          <a class="book-reader-back" href="#archive/book">${UI.arrowLeft}<span>${UI.book} К книге</span></a>
+          <span class="book-reader-count">Рассказ ${level.id} из ${LEVELS.length} · ${pageWord(total)}</span>
+        </div>
+        <article class="book-reader-card" aria-labelledby="book-reader-title">
+          <div class="book-reader-top"><span>${partShort}${level.id === LEVELS.length ? ' · Финал' : ''}</span><span>Страница ${page} из ${total}</span></div>
+          <h1 class="book-reader-title" id="book-reader-title">${story.title}</h1>
+          <div class="book-reader-case">${UI.book} Дело № ${level.id} · ${level.title}</div>
+          <div class="book-reader-text">${paras}</div>
+          <nav class="book-reader-pager" aria-label="Страницы рассказа">
+            ${prev}
+            <span class="book-reader-dots">${dots}</span>
+            ${next}
+          </nav>
+        </article>
+        ${footerHTML(true)}
+      </div>
     </div>`;
   }
 
@@ -4375,6 +4436,12 @@
       const tab = parts[1] && ARCHIVE_TABS.some((t) => t.id === parts[1]) ? parts[1] : 'lore';
       return { name: 'archive', tab };
     }
+    if (name === 'book') {
+      const id = parseInt(parts[1], 10);
+      const page = parseInt(parts[2], 10) || 1;
+      if (id > 0) return { name: 'book', id, page };
+      return { name: 'archive', tab: 'book' };
+    }
     if (name === 'play') {
       const id = parseInt(parts[1], 10);
       if (id) return { name: 'play', id };
@@ -4531,6 +4598,29 @@
       app.innerHTML = headerHTML('cases') + `<main id="main" tabindex="-1">${playHTML(level, mode, attempt, result)}</main>`;
       markPageIn();
       setupPlay(level);
+      window.scrollTo(0, 0);
+      syncTgChrome();
+      return;
+    }
+
+    if (route.name === 'book') {
+      const level = LEVELS.find((l) => l.id === route.id);
+      if (!level) { location.replace('#archive/book'); return; }
+      const quizReady = isUnlocked(level) && roomDone(level.id) && kuziaWon(level.id);
+      if (!isClosed(level.id) && !quizReady) {
+        toast(`Рассказ № ${level.id} откроется после закрытия дела № ${level.id}.`, 'bad');
+        location.replace('#archive/book');
+        return;
+      }
+      const story = bookStory(level.id);
+      const count = story.pageCount;
+      const page = Math.max(1, Math.min(count, route.page || 1));
+      const canon = `#book/${level.id}/${page}`;
+      if (location.hash !== canon) history.replaceState(null, '', canon);
+      currentRoute = { name: 'book', id: level.id, page };
+      document.title = `${story.title} · Книга · Граф Аверин`;
+      app.innerHTML = headerHTML('archive') + `<main id="main" tabindex="-1">${bookReaderHTML(level, story, page)}</main>`;
+      markPageIn();
       window.scrollTo(0, 0);
       syncTgChrome();
       return;
