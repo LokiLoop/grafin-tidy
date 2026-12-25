@@ -610,13 +610,15 @@
 
   function cardTileHTML(L) {
     const card = cardFor(L);
-    if (!roomDone(L.id)) {
-      return `<div class="case-card-tile is-locked">
-        <div class="case-card is-back"><div class="case-card-back">${UI.lock}<span>Дело № ${L.id}</span><small>${L.title}</small></div></div>
-        <p class="case-card-tile-note">Пройдите комнату, чтобы открыть карточку</p>
-      </div>`;
-    }
     return `<button class="case-card-tile is-open" type="button" data-action="card-open" data-level="${L.id}" aria-label="Карточка дела № ${L.id}: ${card.name}">${cardHTML(L, card)}</button>`;
+  }
+
+  function cardsMoreHTML(shown, total) {
+    if (shown >= total) return '';
+    return `<div class="list-more" data-more="cards">
+      <span aria-live="polite">Показано ${shown} из ${total}</span>
+      <button class="btn btn-ghost btn-sm" type="button" data-action="more" data-list="cards">Показать ещё</button>
+    </div>`;
   }
 
   function openCardModal(levelId) {
@@ -2195,7 +2197,7 @@
 
     return `<${tag} class="dossier${cls}"${attrs}>
       <div class="dossier-art">
-        ${levelArtHTML(level)}
+        ${roomDone(level.id) ? levelArtHTML(level) : `<div class="dossier-art-locked" aria-hidden="true">${UI.lock}</div>`}
         <span class="dossier-no">№ ${level.id}</span>
         <span class="dossier-seal">${seal}</span>
       </div>
@@ -2801,7 +2803,9 @@
     const verdictCards = LEVELS.slice(0, shown).map(verdictCardHTML).join('');
     const kuziaCards = LEVELS.slice(0, shown).map(kuziaCardHTML).join('');
     const bookCards = LEVELS.slice(0, shown).map(bookCardHTML).join('');
-    const cardTiles = LEVELS.slice(0, shown).map(cardTileHTML).join('');
+    const unlockedForCards = LEVELS.filter((L) => roomDone(L.id));
+    const cardsShown = Math.min(LIST_BATCH, unlockedForCards.length);
+    const cardTiles = unlockedForCards.slice(0, cardsShown).map(cardTileHTML).join('');
     const tabs = ARCHIVE_TABS.map((t) => {
       const on = t.id === active;
       return `<button class="archive-tab${on ? ' is-active' : ''}" type="button" role="tab" id="arch-tab-${t.id}" aria-selected="${on}" aria-controls="arch-panel-${t.id}" tabindex="${on ? '0' : '-1'}" data-action="archive-tab" data-tab="${t.id}">${t.label}</button>`;
@@ -2842,9 +2846,10 @@
           <div class="book-grid" data-list="book" data-shown="${shown}">${bookCards}</div>
           ${listMoreHTML('book', shown)}`)}
         ${panel('cards', 'Карточки дел', `
-          <div class="section-head"><h2>Карточки дел</h2><p>За каждую убранную комнату — карточка персонажа или арт из Pinterest: ${cardsUnlocked()} из ${LEVELS.length} открыто. Нажмите на карточку, чтобы рассмотреть.</p></div>
-          <div class="case-card-grid" data-list="cards" data-shown="${shown}">${cardTiles}</div>
-          ${listMoreHTML('cards', shown)}`)}
+          <div class="section-head"><h2>Карточки дел</h2><p>Карточка персонажа или арт из Pinterest открывается после прохождения комнаты: ${cardsUnlocked()} из ${LEVELS.length} открыто. Нажмите на карточку, чтобы рассмотреть.</p></div>
+          ${unlockedForCards.length
+            ? `<div class="case-card-grid" data-list="cards" data-shown="${cardsShown}">${cardTiles}</div>${cardsMoreHTML(cardsShown, unlockedForCards.length)}`
+            : `<div class="case-card-empty"><span class="case-card-empty-ico">${UI.lock}</span><p><b>Карточек пока нет.</b> Пройдите комнату первого дела — и карточка появится здесь.</p></div>`}`)}
         <div class="archive-reset">
           <p>Хотите пройти все дела заново?</p>
           <button class="link-btn" type="button" data-action="reset-progress">Сбросить прогресс</button>
@@ -2947,18 +2952,19 @@
   function loadMoreList(kind) {
     const list = kind ? document.querySelector(`[data-list="${kind}"]`) : null;
     if (!list || !LEVELS.length) return false;
+    const pool = kind === 'cards' ? LEVELS.filter((L) => roomDone(L.id)) : LEVELS;
     const start = Number(list.dataset.shown) || 0;
-    if (start >= LEVELS.length) return false;
-    const end = Math.min(LEVELS.length, start + LIST_BATCH);
+    if (start >= pool.length) return false;
+    const end = Math.min(pool.length, start + LIST_BATCH);
     let html = '';
-    for (let i = start; i < end; i += 1) html += listCardHTML(kind, LEVELS[i]);
+    for (let i = start; i < end; i += 1) html += listCardHTML(kind, pool[i]);
     list.insertAdjacentHTML('beforeend', html);
     list.dataset.shown = String(end);
     const more = document.querySelector(`[data-more="${kind}"]`);
     if (more) {
-      const done = end >= LEVELS.length;
+      const done = end >= pool.length;
       const count = more.querySelector('span');
-      if (count) count.textContent = `Показано ${end} из ${LEVELS.length}`;
+      if (count) count.textContent = `Показано ${end} из ${pool.length}`;
       if (done) {
         more.classList.add('is-done');
         const btn = more.querySelector('button');

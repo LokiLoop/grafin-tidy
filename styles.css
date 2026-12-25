@@ -404,6 +404,11 @@ h1, h2, h3, h4, p, figure, blockquote { margin-top: 0; }
 .dossier-art { position: relative; overflow: hidden; background: #1a1210; min-height: 100%; }
 .dossier-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: saturate(.92) contrast(1.03); transition: transform .55s ease; }
 .dossier-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(20, 12, 8, .12) 0%, transparent 35%, rgba(236, 223, 199, .35) 100%), linear-gradient(180deg, rgba(15, 10, 8, .15) 0%, rgba(15, 10, 8, .58) 100%); pointer-events: none; }
+.dossier-art-locked {
+  position: absolute; inset: 0; display: grid; place-items: center; color: rgba(240, 217, 168, .34);
+  background: repeating-linear-gradient(135deg, rgba(201, 161, 84, .07) 0 10px, transparent 10px 20px), radial-gradient(circle at 50% 34%, #3b2720, #1a1113 76%);
+}
+.dossier-art-locked svg { width: 46px; height: 46px; opacity: .85; }
 @media (hover: hover) and (pointer: fine) { a.dossier:hover .dossier-art img { transform: scale(1.06); } }
 
 .dossier-no {
@@ -2206,6 +2211,15 @@ button.case-card-tile { cursor: pointer; }
 button.case-card-tile:focus-visible { outline: 3px solid rgba(201, 161, 84, .85); outline-offset: 3px; border-radius: 15px; }
 .case-card-tile.is-locked .case-card { border-color: rgba(150, 120, 80, .28); box-shadow: none; }
 .case-card-tile-note { margin: 7px 2px 0; font-size: 10px; line-height: 1.35; color: #8a7660; }
+.case-card-empty {
+  display: flex; align-items: center; gap: 14px; padding: 20px; border-radius: 14px; text-align: left;
+  background: repeating-linear-gradient(135deg, rgba(201, 161, 84, .07) 0 10px, transparent 10px 20px), rgba(255, 250, 240, .42);
+  border: 1px dashed rgba(140, 100, 55, .4); color: #6f5d4a;
+}
+.case-card-empty-ico { display: grid; place-items: center; width: 46px; height: 46px; flex: none; border-radius: 12px; background: rgba(124, 38, 53, .1); color: #7c2635; }
+.case-card-empty-ico svg { width: 24px; height: 24px; }
+.case-card-empty p { margin: 0; font-size: 13px; line-height: 1.5; }
+.case-card-empty b { color: #2c1d16; }
 .card-reward {
   display: flex; align-items: center; gap: 18px; margin: 0 0 14px; padding: 14px; border-radius: 16px; text-align: left;
   background: linear-gradient(150deg, rgba(124, 38, 53, .08), rgba(201, 161, 84, .14)); border: 1px solid rgba(140, 100, 55, .3);
