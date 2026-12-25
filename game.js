@@ -3071,6 +3071,60 @@
     </li>`;
   }
 
+  // Диапазон недели по московскому времени: «21–27 декабря» или «29 декабря — 4 января».
+  function weekRangeLabel(start) {
+    try {
+      const n = Number(start);
+      if (!n) return '';
+      const opts = { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' };
+      const a = new Date(n), b = new Date(n + 6 * 24 * 60 * 60 * 1000);
+      const sa = a.toLocaleDateString('ru-RU', opts);
+      const sb = b.toLocaleDateString('ru-RU', opts);
+      const ma = a.toLocaleDateString('ru-RU', { month: 'long', timeZone: 'Europe/Moscow' });
+      const mb = b.toLocaleDateString('ru-RU', { month: 'long', timeZone: 'Europe/Moscow' });
+      if (ma === mb) return `${a.toLocaleDateString('ru-RU', { day: 'numeric', timeZone: 'Europe/Moscow' })}–${sb}`;
+      return `${sa} — ${sb}`;
+    } catch (err) { return ''; }
+  }
+
+  // Личная сводка за неделю: место, дела, звёзды и сколько не хватает до следующего места.
+  function ratingWeekMeHTML(me, rows, players) {
+    const deals = (n) => `${n} ${pluralWord(n, 'дело', 'дела', 'дел')}`;
+    const stars = (n) => `${n} ${pluralWord(n, 'звезда', 'звезды', 'звёзд')}`;
+    const gapFrom = (me, rows, players) => {
+      if (me.rank === 1) return 'вы лидер недели';
+      const prev = rows[me.rank - 2];
+      if (prev) {
+        if (prev.closed > me.closed) {
+          const d = prev.closed - me.closed;
+          return `до ${prev.rank}-го места — ${deals(d)}`;
+        }
+        if (prev.stars > me.stars) {
+          const d = prev.stars - me.stars;
+          return `до ${prev.rank}-го места — ${stars(d)}`;
+        }
+        return `столько же, сколько у ${prev.rank}-го места`;
+      }
+      return players ? `место ${me.rank} из ${players}` : `место ${me.rank}`;
+    };
+    if (!me) {
+      return `<div class="rating-week-me is-zero">
+        <span class="rating-week-rank" aria-hidden="true">0</span>
+        <div class="rating-week-body">
+          <b>Ваша неделя</b>
+          <span>На этой неделе вы ещё не закрыли ни одного дела. Закройте первое — и место появится в таблице.</span>
+        </div>
+      </div>`;
+    }
+    return `<div class="rating-week-me${me.rank === 1 ? ' is-first' : ''}">
+      <span class="rating-week-rank" aria-label="Ваше место: ${me.rank}"><i>#</i>${me.rank}</span>
+      <div class="rating-week-body">
+        <b>Ваша неделя</b>
+        <span>${deals(me.closed)} · ${stars(me.stars)} · ${gapFrom(me, rows, players)}</span>
+      </div>
+    </div>`;
+  }
+
   function ratingBoardHTML(data, scope = ratingScope) {
     const weekly = scope === 'week';
     const rows = Array.isArray(data.top) ? data.top : [];
@@ -3081,13 +3135,9 @@
     try {
       if (data.updatedAt) stamp = ' · обновлено ' + new Date(data.updatedAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
     } catch (err) { stamp = ''; }
-    let weekLabel = '';
-    try {
-      const start = Number(data.weekStart);
-      if (start) weekLabel = new Date(start).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' });
-    } catch (err) { weekLabel = ''; }
+    const weekLabel = weekRangeLabel(data.weekStart);
     const note = weekly
-      ? `Рейтинг обновляется после каждого сохранения${stamp}. Неделя${weekLabel ? ' с ' + weekLabel : ''} по московскому времени; в таблице — первые 50 сыщиков недели по закрытым делам и звёздам.`
+      ? `Рейтинг обновляется после каждого сохранения${stamp}. Неделя${weekLabel ? ' ' + weekLabel : ''} по московскому времени; в таблице — первые 50 сыщиков недели по закрытым делам и звёздам.`
       : `Рейтинг обновляется после каждого сохранения${stamp}. В таблице — первые 50 сыщиков по числу закрытых дел, звёздам и находкам.`;
     const emptyText = weekly
       ? '<b>На этой неделе пока пусто</b><p>Закройте дело — и ваше имя появится в недельной таблице сыщиков.</p>'
@@ -3104,6 +3154,7 @@
         <span class="rating-pill"><b>${data.totalClosed || 0}</b> ${pluralWord(data.totalClosed || 0, 'дело', 'дела', 'дел')}</span>
         <span class="rating-pill"><b>${data.totalStars || 0}</b> ${pluralWord(data.totalStars || 0, 'звезда', 'звезды', 'звёзд')}</span>
       </div>
+      ${weekly && rows.length ? ratingWeekMeHTML(me, rows, data.players || 0) : ''}
       ${rows.length
         ? `<ol class="rating-list">${rows.map((r, i) => ratingRowHTML(r, i, scope)).join('')}${meRow}</ol>`
         : `<div class="rating-empty"><span class="rating-empty-star" aria-hidden="true">${UI.sparkle}</span>${emptyText}</div>`}
