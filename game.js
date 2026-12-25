@@ -2358,8 +2358,8 @@
     const flares = flarePos.slice(0, calm ? 2 : 4).map(([x, y, sz], i) =>
       `<span class="amb-flare${i % 2 ? ' is-b' : ''}" style="--x:${x}%;--y:${y}%;--s:${sz}px;--du:${6 + i * 1.7}s;--d:-${2 + i * 2.1}s;--o:${(.72 + i * .06).toFixed(2)}">${DECOR.spark}</span>`
     );
-    const aurora = '<span class="amb-aurora"><span class="amb-aur a1"></span><span class="amb-aur a2"></span><span class="amb-aur a3"></span></span><span class="amb-halo"></span><span class="amb-halo h2"></span><span class="amb-sweep"></span>';
-    return `<div class="ambient amb-${kind}" aria-hidden="true">${aurora}<span class="amb a1"></span><span class="amb a2"></span><span class="amb a3"></span><span class="amb-beams"><span class="beam b1"></span><span class="beam b2"></span><span class="beam b3"></span></span><span class="amb-dust">${dust.join('')}</span>${shoot}${ambientMotifsHTML(kind)}${twinkles.join('')}${flares.join('')}${winter ? ambientGarlandHTML() : ''}</div>`;
+    const aurora = '<span class="amb-aurora"><span class="amb-aur a1"></span><span class="amb-aur a2"></span><span class="amb-aur a3"></span></span><span class="amb-halo"></span><span class="amb-halo h2"></span>';
+    return `<div class="ambient amb-${kind}" aria-hidden="true">${aurora}<span class="amb a1"></span><span class="amb a2"></span><span class="amb a3"></span><span class="amb-dust">${dust.join('')}</span>${shoot}${ambientMotifsHTML(kind)}${twinkles.join('')}${flares.join('')}${winter ? ambientGarlandHTML() : ''}</div>`;
   }
 
   function homeHTML() {
@@ -3843,7 +3843,7 @@
               <div class="room-layer room-bg">${roomArt.bg}</div>
               <div class="room-layer room-clutter">${roomArt.clutter}</div>
               <div class="room-layer room-tidy">${roomArt.tidy}</div>
-              <div class="room-fx" aria-hidden="true"><span class="room-glow"></span><span class="room-aura ra1"></span><span class="room-aura ra2"></span><span class="room-halo"></span><span class="room-sweep"></span><span class="room-beam rb1"></span><span class="room-beam rb2"></span><span class="room-fog rf1"></span><span class="room-fog rf2"></span>${MOTES.map(([x, y, d, du], i) => `<span class="mote${i % 3 === 0 ? ' is-big' : ''}" style="left:${x}%;top:${y}%;--d:-${d}s;--du:${du}s"></span>`).join('')}${Array.from({ length: 9 }, (_, i) => `<span class="room-star" style="left:${(i * 43 + 9) % 94}%;top:${(i * 31 + 13) % 88}%;--d:-${(i * 1.3).toFixed(1)}s;--du:${(2.8 + (i % 4) * .7).toFixed(1)}s;--s:${7 + (i % 3) * 3}px"></span>`).join('')}</div>
+              <div class="room-fx" aria-hidden="true"><span class="room-glow"></span><span class="room-aura ra1"></span><span class="room-aura ra2"></span><span class="room-halo"></span><span class="room-fog rf1"></span><span class="room-fog rf2"></span>${MOTES.map(([x, y, d, du], i) => `<span class="mote${i % 3 === 0 ? ' is-big' : ''}" style="left:${x}%;top:${y}%;--d:-${d}s;--du:${du}s"></span>`).join('')}${Array.from({ length: 9 }, (_, i) => `<span class="room-star" style="left:${(i * 43 + 9) % 94}%;top:${(i * 31 + 13) % 88}%;--d:-${(i * 1.3).toFixed(1)}s;--du:${(2.8 + (i % 4) * .7).toFixed(1)}s;--s:${7 + (i % 3) * 3}px"></span>`).join('')}</div>
               <div class="items-layer">${room.items.map((it) => itemMarkup(it, placedSet.has(it.id))).join('')}</div>
               <button class="secret${secretFound ? ' is-found' : ''}" type="button" data-action="secret" style="--x:${level.secret.x}%;--y:${level.secret.y}%" aria-label="${secretFound ? 'Тайник Кузи уже найден' : 'Тайник Кузи: мерцающая звёздочка'}"${secretFound ? ' disabled tabindex="-1"' : ''}>${UI.sparkle}</button>
               ${bonus ? `<button class="cat-bonus is-${bonus.cat}${bonusFound ? ' is-found' : ''}" type="button" data-action="bonus" style="--x:${bonus.x}%;--y:${bonus.y}%" aria-label="${bonusFound ? `Подарок от ${catName(bonus.cat)} уже найден: ${bonus.gift}` : `Кошачий след: ${bonus.hint}`}" title="${bonusFound ? 'Открыть подарок и историю' : bonus.hint}">${UI.paw}</button>` : ''}
@@ -6126,17 +6126,6 @@
     if (e.target && e.target.id === 'main') scheduleScrollProgress();
   }, true);
 
-  // Подсветка карточек под курсором: лёгкий блик следует за указателем (только мышь/трекпад).
-  const fineHover = () => !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches);
-  document.addEventListener('pointermove', (e) => {
-    if (!e.target || !e.target.closest || !fineHover()) return;
-    const card = e.target.closest('.feature, a.dossier');
-    if (!card) return;
-    const r = card.getBoundingClientRect();
-    if (!r.width || !r.height) return;
-    card.style.setProperty('--mx', (((e.clientX - r.left) / r.width) * 100).toFixed(1) + '%');
-    card.style.setProperty('--my', (((e.clientY - r.top) / r.height) * 100).toFixed(1) + '%');
-  }, { passive: true });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tgLockSwipes(); });
   document.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
   document.addEventListener('keydown', unlockAudio, { capture: true });
