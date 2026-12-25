@@ -16,6 +16,24 @@
   const BOOK_STORIES = Array.isArray(window.BOOK_RETELLINGS) ? window.BOOK_RETELLINGS : [];
   const BOOK_QUIZ = Array.isArray(window.BOOK_QUIZ) ? window.BOOK_QUIZ : [];
   const NY_CHAPTERS = Array.isArray(window.NEW_YEAR_CHAPTERS) ? window.NEW_YEAR_CHAPTERS.slice().sort((a, b) => a.n - b.n) : [];
+  const NY_LEVELS = Array.isArray(window.NY_LEVELS) ? window.NY_LEVELS.slice().sort((a, b) => a.n - b.n) : [];
+  const NY_BY_N = new Map(NY_LEVELS.map((L) => [L.n, L]));
+  const NY_BY_ID = new Map(NY_LEVELS.map((L) => [L.id, L]));
+  const LEVEL_BY_ID_ALL = new Map(LEVELS.concat(NY_LEVELS).map((L) => [L.id, L]));
+  const findLevel = (id) => LEVEL_BY_ID_ALL.get(Number(id)) || null;
+  const isNy = (L) => {
+    if (L == null) return false;
+    if (typeof L === 'object') return !!(NY_BY_ID.has(L.id) && L.ny !== false);
+    return NY_BY_ID.has(Number(L));
+  };
+  const bagOf = (L) => (isNy(L) ? state.ny : state);
+  const ARCHIVE_TABS = [
+    { id: 'lore', label: 'Находки Кузи' },
+    { id: 'secrets', label: '20 секретов Сеи и Фриды' },
+    { id: 'verdict', label: 'Выводы сыщика' },
+    { id: 'kuzia', label: 'Кузины расследования' },
+    { id: 'book', label: 'Книга за 300 рассказов' },
+  ];
   const LEVEL_ART = typeof window.levelArt === 'function' ? window.levelArt : null;
   const KZ_TYPES = [
     { id: 'fish', name: 'Рыбка', icon: 'fish', soft: '#d7eef1', deep: '#3f8593' },
@@ -83,7 +101,8 @@
   ];
   function sniffState(levelId, now) {
     const t = now || Date.now();
-    const cur = state.sniff[levelId];
+    const bag = bagOf(levelId);
+    const cur = bag.sniff[levelId];
     let charges = cur ? Math.max(0, Math.min(SNIFF_MAX, cur.charges | 0)) : SNIFF_MAX;
     let nextAt = cur ? Math.max(0, Number(cur.nextAt) || 0) : 0;
     let grew = false;
@@ -100,7 +119,7 @@
       }
     }
     if (!cur || cur.charges !== charges || cur.nextAt !== nextAt) {
-      state.sniff[levelId] = { charges, nextAt };
+      bag.sniff[levelId] = { charges, nextAt };
       if (grew) save();
     }
     return { charges, nextAt, grew };
@@ -182,6 +201,7 @@
   }
 
   function kuziaStory(level) {
+    if (isNy(level) && level.kuziaStory) return { title: level.kuziaStory.title, text: level.kuziaStory.text };
     const s = KUZIA_STORIES.length
       ? KUZIA_STORIES[(level.id - 1) % KUZIA_STORIES.length]
       : { title: 'Кузина заметка', text: 'Кузя обнюхал «{title}» и остался доволен: «{theme}» — дело раскрыто.' };
@@ -202,11 +222,67 @@
 
   /* ─────────────── Состояние и сохранение ─────────────── */
 
+  function freshNyBag() {
+    return { attempts: {}, results: {}, secrets: {}, sniff: {}, kuzia: {}, memory: {} };
+  }
   function freshState() {
-    return { sound: true, vibration: true, results: {}, secrets: {}, bonuses: {}, sniff: {}, kuzia: {}, newyear: {}, difficulty: 'normal', attempts: {}, ts: 0, uid: '' };
+    return { sound: true, vibration: true, results: {}, secrets: {}, bonuses: {}, sniff: {}, kuzia: {}, newyear: {}, ny: freshNyBag(), difficulty: 'normal', attempts: {}, ts: 0, uid: '' };
   }
   function freshAttempt() {
     return { placed: [], errors: 0, hints: 0, kuzia: 0 };
+  }
+
+  function sanitizeNyBag(d) {
+    const base = freshNyBag();
+    if (!d || typeof d !== 'object') return base;
+    NY_LEVELS.forEach((L) => {
+      const r = d.results && d.results[L.id];
+      if (r && typeof r === 'object') {
+        base.results[L.id] = {
+          stars: Math.min(3, Math.max(1, Math.floor(Number(r.stars)) || 1)),
+          errors: Math.max(0, Math.floor(Number(r.errors)) || 0),
+          hints: Math.max(0, Math.min(5, Math.floor(Number(r.hints)) || 0)),
+          kuzia: r.kuzia ? 1 : 0,
+          completedAt: Number(r.completedAt) || Date.now(),
+          done: !!r.done,
+        };
+      }
+      if (d.secrets && d.secrets[L.id]) base.secrets[L.id] = true;
+      const sn = d.sniff && d.sniff[L.id];
+      if (sn && typeof sn === 'object') {
+        const rawCharges = Number(sn.charges);
+        if (Number.isFinite(rawCharges)) {
+          const charges = Math.max(0, Math.min(SNIFF_MAX, Math.floor(rawCharges)));
+          const nextAt = Math.max(0, Number(sn.nextAt) || 0);
+          base.sniff[L.id] = { charges, nextAt: charges >= SNIFF_MAX ? 0 : nextAt };
+        }
+      }
+      const a = d.attempts && d.attempts[L.id];
+      if (a && typeof a === 'object') {
+        const valid = new Set(L.items.map((it) => it.id));
+        const placed = Array.isArray(a.placed) ? [...new Set(a.placed.filter((id) => valid.has(id)))] : [];
+        base.attempts[L.id] = {
+          placed,
+          errors: Math.max(0, Math.floor(Number(a.errors)) || 0),
+          hints: Math.max(0, Math.min(5, Math.floor(Number(a.hints)) || 0)),
+          kuzia: a.kuzia ? 1 : 0,
+        };
+      }
+      const k = d.kuzia && d.kuzia[L.id];
+      if (k && typeof k === 'object') {
+        const wins = Math.max(0, Math.min(9999, Math.floor(Number(k.wins)) || 0));
+        const best = Math.max(0, Math.min(9999999, Math.floor(Number(k.best)) || 0));
+        const stars = Math.max(0, Math.min(3, Math.floor(Number(k.stars)) || 0));
+        if (wins || best || stars) base.kuzia[L.id] = { wins, best, stars, reward: k.reward ? 1 : 0 };
+      }
+      const m = d.memory && d.memory[L.id];
+      if (m && typeof m === 'object') {
+        const wins = Math.max(0, Math.min(9999, Math.floor(Number(m.wins)) || 0));
+        const best = Math.max(0, Math.min(9999, Math.floor(Number(m.best)) || 0));
+        if (wins || best) base.memory[L.id] = { wins, best };
+      }
+    });
+    return base;
   }
 
   function sanitizeState(d) {
@@ -281,6 +357,7 @@
       if (d.newyear && typeof d.newyear === 'object') {
         NY_CHAPTERS.forEach((c) => { if (d.newyear[c.n]) base.newyear[c.n] = true; });
       }
+      base.ny = sanitizeNyBag(d.ny);
       return base;
   }
 
@@ -453,6 +530,12 @@
       if (level && isUnlocked(level)) return '#kuzia/' + level.id;
     }
     if (raw === 'cases' || raw === 'archive') return '#' + raw;
+    if (raw === 'newyear') return '#newyear';
+    const ny = /^ny_(\d+)$/.exec(raw);
+    if (ny) {
+      const level = NY_BY_N.get(parseInt(ny[1], 10));
+      if (level && isUnlocked(level)) return '#newyear/' + level.n;
+    }
     return '';
   }
 
@@ -468,7 +551,15 @@
     if (modal) { closeModal(); return; }
     if (currentRoute.name === 'play') { location.hash = '#cases'; return; }
     if (currentRoute.name === 'kuzia') { location.hash = '#play/' + currentRoute.id; return; }
-    if (currentRoute.name === 'newyear') { location.hash = currentRoute.n ? '#newyear' : '#archive'; return; }
+    if (currentRoute.name === 'newyear') {
+      const n = currentRoute.n;
+      if (!n) { location.hash = '#home'; return; }
+      const st = currentRoute.stage || 'room';
+      if (st === 'memory') { location.hash = `#newyear/${n}/kuzia`; return; }
+      if (st === 'kuzia') { location.hash = `#newyear/${n}`; return; }
+      location.hash = '#newyear';
+      return;
+    }
     if (currentRoute.name === 'cases' || currentRoute.name === 'archive') { location.hash = '#home'; return; }
     const t = tgApp();
     try { if (t && t.BackButton && typeof t.BackButton.hide === 'function') t.BackButton.hide(); } catch (err) { /* ignore */ }
@@ -554,11 +645,25 @@
     syncTgChrome();
   }
 
-  const isClosed = (id) => !!(state.results[id] && state.results[id].deduction && state.results[id].deduction.correct);
-  const roomDone = (id) => !!state.results[id];
-  const kuziaWon = (id) => !!(state.kuzia[id] && state.kuzia[id].wins > 0);
+  const isClosed = (id) => {
+    const bag = bagOf(id);
+    const r = bag.results[id];
+    if (!r) return false;
+    return isNy(NY_BY_ID.get(Number(id))) ? !!r.done : !!(r.deduction && r.deduction.correct);
+  };
+  const roomDone = (id) => !!bagOf(id).results[id];
+  const kuziaWon = (id) => !!(bagOf(id).kuzia[id] && bagOf(id).kuzia[id].wins > 0);
+  const memoryWon = (id) => !!(bagOf(id).memory[id] && bagOf(id).memory[id].wins > 0);
+  const nyDone = (id) => !!(bagOf(id).results[id] && bagOf(id).results[id].done);
+  const nyUnlocked = (level) => {
+    if (!level) return false;
+    if (level.n === 1) return true;
+    const prev = NY_BY_N.get(level.n - 1);
+    return !!prev && nyDone(prev.id);
+  };
   const quizFor = (level) => (level ? BOOK_QUIZ[level.id - 1] || null : null);
   function isUnlocked(level) {
+    if (isNy(level)) return nyUnlocked(NY_BY_N.get(level.n) || level);
     if (level.id === 1) return true;
     return isClosed(level.id - 1);
   }
@@ -566,6 +671,7 @@
   const bonusesFoundCount = () => BONUSES.filter((b) => state.bonuses[b.level]).length;
   const closedCount = () => LEVELS.filter((L) => isClosed(L.id)).length;
   const kuziaWinsCount = () => LEVELS.filter((L) => state.kuzia[L.id] && state.kuzia[L.id].wins > 0).length;
+  const nyClosedCount = () => NY_LEVELS.filter((L) => isClosed(L.id)).length;
   const starsTotal = () => LEVELS.reduce((sum, L) => sum + (state.results[L.id] ? state.results[L.id].stars : 0), 0);
   const starsFor = (attempt) => {
     const d = diffCfg();
@@ -1128,9 +1234,10 @@
 
   function openLore(level, onClose) {
     const s = level.secret;
+    const loreKicker = isNy(level) ? `Находка Кузи · Новогоднее дело № ${level.n}` : `Находка Кузи · Дело № ${level.id}`;
     const html = `
       <div class="modal-head">
-        <span class="modal-kicker">Находка Кузи · Дело № ${level.id}</span>
+        <span class="modal-kicker">${loreKicker}</span>
         <button class="modal-x" type="button" data-action="close-modal" aria-label="Закрыть">${UI.close}</button>
       </div>
       <div class="lore-modal">
@@ -1154,6 +1261,7 @@
       ['Сыграйте за Кузю', 'Когда комната убрана, откроется кнопка «Кузя»: в «Трёх в ряд» соберите улики и наберите нужные очки. Победа даёт +1 нюх Кузе и открывает вопрос по книге.'],
       ['Ответьте по книге', 'После победы Кузи прочитайте рассказ и выберите верный вариант. Верный ответ закрывает дело и открывает следующий рассказ и следующее дело; неверные варианты можно отбрасывать без ограничений.'],
       ['Собирайте звёзды', 'Число подсказок и строгость звёзд зависят от сложности в настройках. Лучший результат сохраняется при переигровке.'],
+      ['Новогодняя игра', 'На главной есть отдельная «Новогодняя игра»: 30 зимних дел. В каждом — поиск 16 вещей по четырём коробкам, «Три в ряд» за Кузю и «Мемори Сеи и Фриды»: 12 карточек и 6 пар. Пройдите все три этапа, чтобы открыть следующее дело.'],
     ];
     const html = `
       <div class="modal-head">
@@ -1354,9 +1462,15 @@
   }
 
   function openCompletionFor(levelId, opts = {}) {
-    const level = LEVEL_BY_ID.get(Number(levelId));
-    const result = level ? state.results[level.id] : null;
-    if (!level || !result) return;
+    const level = findLevel(levelId);
+    if (!level) return;
+    if (isNy(level)) {
+      if (nyDone(level.id)) openNyCompletion(level.n);
+      else openNyRoomModal(level, !!opts.animateStars, Number(opts.prevStars) || 0);
+      return;
+    }
+    const result = state.results[level.id];
+    if (!result) return;
     clearToasts();
     const animateStars = !!opts.animateStars;
     const prevStars = Number(opts.prevStars) || 0;
@@ -1454,13 +1568,20 @@
   }
 
   function startReplay(levelId) {
-    const id = Number(levelId) || (play && play.L.id) || (currentRoute.name === 'play' || currentRoute.name === 'kuzia' ? currentRoute.id : 0);
-    const level = LEVEL_BY_ID.get(id);
+    const fallbackNy = currentRoute.name === 'newyear' && currentRoute.n ? NY_BY_N.get(currentRoute.n) : null;
+    const fallbackId = (fallbackNy && fallbackNy.id) || (play && play.L.id) || (currentRoute.name === 'play' || currentRoute.name === 'kuzia' ? currentRoute.id : 0);
+    const id = Number(levelId) || fallbackId;
+    const level = findLevel(id);
     if (!level) return;
-    state.attempts[id] = freshAttempt();
+    bagOf(level).attempts[level.id] = freshAttempt();
     save();
     sfx.click();
     if (modal) closeModal(true);
+    if (isNy(level)) {
+      if (currentRoute.name === 'newyear' && currentRoute.n === level.n && (currentRoute.stage || 'room') === 'room') render();
+      else location.hash = `#newyear/${level.n}`;
+      return;
+    }
     if (currentRoute.name === 'play' && currentRoute.id === id) render();
     else location.hash = `#play/${id}`;
   }
@@ -1549,10 +1670,10 @@
   function homeHTML() {
     const cta = homeCta();
     const features = [
-      [UI.search, 'Поиск предметов', '16 вещей спрятаны в каждой комнате.'],
-      [UI.box, 'Коробки-категории', 'Разложите находки по четырём коробкам.'],
-      [UI.paw, 'Кузя-помощник', 'Обнюхает комнату и подсветит предмет.'],
-      [UI.scales, 'Вопрос по книге', 'Ответьте по рассказу и закройте дело.'],
+      { ico: UI.search, title: 'Поиск и коробки', text: '16 вещей в комнате — по четырём коробкам.' },
+      { ico: UI.paw, title: 'Кузя-помощник', text: 'Обнюхает комнату и подсветит предмет.' },
+      { ico: UI.scales, title: 'Вопрос по книге', text: 'Ответьте по рассказу и закройте дело.' },
+      { ico: UI.sparkle, title: 'Новогодняя игра', text: '30 зимних дел: поиск, «Три в ряд» и мемори Сеи и Фриды.', href: '#newyear' },
     ];
     const stars = [[8, 16, 0, 3.2], [15, 74, 1.4, 2.7], [27, 34, 2.1, 3.8], [43, 11, 0.8, 2.9], [57, 66, 2.6, 3.4], [69, 21, 1.9, 3.0], [81, 49, 0.4, 3.6], [91, 79, 2.8, 2.6], [36, 89, 1.2, 3.3], [63, 87, 2.4, 2.5]];
     return `<div class="page page-home">
@@ -1592,7 +1713,12 @@
       ${IS_IOS && !IS_STANDALONE && !isTg() ? `<p class="ios-tip">${UI.sparkle}<span>Как приложение: <b>«Поделиться»</b> → <b>«На экран „Домой“»</b>.</span></p>` : ''}
       <section class="home-features" aria-label="Как устроена игра">
         <div class="feature-grid">
-          ${features.map((f, i) => `<div class="feature"><span class="feature-step" aria-hidden="true">0${i + 1}</span><div class="feature-ico">${f[0]}</div><div><h3>${f[1]}</h3><p>${f[2]}</p></div></div>`).join('')}
+          ${features.map((f, i) => {
+            const inner = `<span class="feature-step" aria-hidden="true">0${i + 1}</span><div class="feature-ico">${f.ico}</div><div><h3>${f.title}</h3><p>${f.text}</p></div>`;
+            return f.href
+              ? `<a class="feature feature-ny" href="${f.href}">${inner}</a>`
+              : `<div class="feature">${inner}</div>`;
+          }).join('')}
         </div>
       </section>
       <section class="home-quote">
@@ -1833,55 +1959,387 @@
     return NY_CHAPTERS.reduce((sum, c) => sum + (state.newyear[c.n] ? 1 : 0), 0);
   }
 
-  function newyearHTML(n) {
-    const total = NY_CHAPTERS.length;
-    const read = nyReadCount();
-    if (n) {
-      const idx = NY_CHAPTERS.findIndex((c) => c.n === n);
-      const ch = NY_CHAPTERS[idx];
-      const prev = idx > 0 ? NY_CHAPTERS[idx - 1] : null;
-      const next = idx >= 0 && idx < total - 1 ? NY_CHAPTERS[idx + 1] : null;
-      const paragraphs = (Array.isArray(ch.text) ? ch.text : [String(ch.text || '')]).map((p) => `<p>${p}</p>`).join('');
-      return `<div class="page page-newyear">
-        <div class="ny-wrap">
-          <div class="ny-top">
-            <a class="btn btn-ghost btn-sm" href="#newyear">${UI.arrowLeft} Все главы</a>
-            <span class="ny-progress" aria-live="polite">Прочитано ${read} из ${total}</span>
-          </div>
-          <article class="ny-chapter">
-            <p class="eyebrow">Новогодние приключения · Глава ${ch.n} из ${total}</p>
-            <h1 class="ny-chapter-title">${ch.title}</h1>
-            <div class="ny-chapter-text">${paragraphs}</div>
-            <nav class="ny-pager" aria-label="Соседние главы">
-              ${prev ? `<a class="btn btn-ghost" href="#newyear/${prev.n}">${UI.arrowLeft} Глава ${prev.n}</a>` : '<span></span>'}
-              ${next ? `<a class="btn btn-primary" href="#newyear/${next.n}">Глава ${next.n} ${UI.arrowRight}</a>` : '<a class="btn btn-primary" href="#newyear">К списку глав</a>'}
-            </nav>
-          </article>
-        </div>
-      </div>`;
+  function nyStageOf(level) {
+    if (isClosed(level.id)) return 'done';
+    if (!roomDone(level.id)) return 'search';
+    if (!kuziaWon(level.id)) return 'kuzia';
+    return 'memory';
+  }
+
+  function nyStageHref(level) {
+    if (!isUnlocked(level)) return '';
+    if (nyDone(level.id)) return `#newyear/${level.n}`;
+    const st = nyStageOf(level);
+    if (st === 'kuzia') return `#newyear/${level.n}/kuzia`;
+    if (st === 'memory') return `#newyear/${level.n}/memory`;
+    return `#newyear/${level.n}`;
+  }
+
+  function nyStageChip(label, state) {
+    return `<span class="ny-stage is-${state}">${state === 'done' ? UI.check : state === 'now' ? UI.sparkle : UI.lock}${label}</span>`;
+  }
+
+  function nyHubCardHTML(level) {
+    const unlocked = isUnlocked(level);
+    const closed = isClosed(level.id);
+    const room = roomDone(level.id);
+    const kz = kuziaWon(level.id);
+    const st = nyStageOf(level);
+    const chips = [
+      nyStageChip('Поиск', room ? 'done' : st === 'search' ? 'now' : 'lock'),
+      nyStageChip('Три в ряд', kz ? 'done' : st === 'kuzia' ? 'now' : 'lock'),
+      nyStageChip('Мемори', closed ? 'done' : st === 'memory' ? 'now' : 'lock'),
+    ].join('');
+    if (!unlocked) {
+      return `<li><div class="ny-deal is-locked" aria-disabled="true">
+        <div class="ny-deal-top"><span class="ny-no">Дело № ${level.n}</span><span class="ny-deal-status">${UI.lock} Под замком</span></div>
+        <h2 class="ny-deal-title">${level.title}</h2>
+        <p class="ny-deal-short">${level.short}</p>
+        <div class="ny-stages" aria-label="Этапы дела">${chips}</div>
+        <span class="ny-deal-cta">Откроется после дела № ${level.n - 1}</span>
+      </div></li>`;
     }
-    const cards = NY_CHAPTERS.map((c) => `<li><a class="ny-card${state.newyear[c.n] ? ' is-read' : ''}" href="#newyear/${c.n}">
-      <span class="ny-no">Глава ${c.n}</span>
-      <span class="ny-card-title">${c.title}</span>
-      <span class="ny-state" aria-hidden="true">${state.newyear[c.n] ? UI.check : UI.arrowRight}</span>
-    </a></li>`).join('');
-    return `<div class="page page-newyear">
-      <div class="ny-wrap">
-        <div class="ny-head">
-          <p class="eyebrow" style="color:#8a6432">Отдельная зимняя история</p>
-          <h1 class="ny-title">Новогодние приключения</h1>
-          <p class="ny-lead">Тридцать коротких глав о том, как граф Аверин и Кузя спасали декабрь: в Петербурге перед Новым годом начали гаснуть окна, а часы на башне замерли за минуту до полуночи.</p>
+    const status = closed ? `${UI.check} Дело закрыто`
+      : st === 'search' ? 'Поиск предметов'
+      : st === 'kuzia' ? 'Ждёт Кузю'
+      : 'Ждёт Сейю и Фриду';
+    const cta = closed ? 'Открыть итоги'
+      : st === 'search' ? 'Искать предметы'
+      : st === 'kuzia' ? 'Играть в «Три в ряд»'
+      : 'Играть в Мемори';
+    return `<li><a class="ny-deal${closed ? ' is-done' : ''}${st === 'memory' ? ' is-memory' : ''}" href="${nyStageHref(level)}">
+      <div class="ny-deal-top"><span class="ny-no">Дело № ${level.n}</span><span class="ny-deal-status">${status}</span></div>
+      <h2 class="ny-deal-title">${level.title}</h2>
+      <p class="ny-deal-short">${level.short}</p>
+      <div class="ny-stages" aria-label="Этапы дела">${chips}</div>
+      <span class="ny-deal-cta">${cta} ${UI.arrowRight}</span>
+    </a></li>`;
+  }
+
+  function newyearHubHTML() {
+    const total = NY_LEVELS.length;
+    const done = nyClosedCount();
+    const next = NY_LEVELS.find((L) => isUnlocked(L) && !isClosed(L.id));
+    let ctaHref = '#newyear/1';
+    let ctaLabel = 'Переиграть дело № 1';
+    if (next) {
+      ctaHref = nyStageHref(next);
+      const st = nyStageOf(next);
+      ctaLabel = st === 'search' ? `Дело № ${next.n}: поиск предметов`
+        : st === 'kuzia' ? `Дело № ${next.n}: «Три в ряд»`
+        : `Дело № ${next.n}: Мемори Сеи и Фриды`;
+    } else if (!total) {
+      ctaLabel = 'Новогодние дела скоро появятся';
+    }
+    return `<div class="page page-newyear page-nyhub">
+      <div class="ny-wrap ny-hub-wrap">
+        <div class="ny-top">
+          <a class="btn btn-ghost btn-sm" href="#home">${UI.arrowLeft} На главную</a>
+          <span class="ny-progress">Пройдено ${done} из ${total}</span>
+        </div>
+        <div class="ny-head ny-hub-head">
+          <p class="eyebrow" style="color:#8a6432">Зимняя игра · 30 дел</p>
+          <h1 class="ny-title">Новогодняя игра</h1>
+          <p class="ny-lead">Каждое зимнее дело — три этапа, как в основной игре: найдите 16 вещей и разложите по четырём коробкам, сыграйте в «Три в ряд» за Кузю, а потом соберите пары в «Мемори Сеи и Фриды». Пройдите все три этапа, чтобы открыть следующее дело.</p>
           <div class="ny-head-row">
-            <span class="ny-progress">Прочитано ${read} из ${total}</span>
-            <a class="btn btn-primary" href="#newyear/1">${read ? 'Перечитать с начала' : 'Начать читать'} ${UI.arrowRight}</a>
+            <a class="btn btn-primary" href="${ctaHref}">${UI.sparkle} ${ctaLabel} ${UI.arrowRight}</a>
+            <span class="ny-progress">${done} из ${total} дел закрыто</span>
           </div>
         </div>
-        <ol class="ny-list">${cards}</ol>
+        <ol class="ny-deal-grid">${NY_LEVELS.map(nyHubCardHTML).join('')}</ol>
       </div>
     </div>`;
   }
 
-  function archiveHTML() {
+  /* ─────────────── Мемори Сеи и Фриды ─────────────── */
+
+  let mem = null;
+
+  function memoryHTML(level) {
+    const cfg = level.memory || { title: 'Мемори Сеи и Фриды', intro: '', hint: '', win: '', pairs: [] };
+    const rec = bagOf(level).memory[level.id] || { wins: 0, best: 0 };
+    const won = nyDone(level.id);
+    const pairs = Array.isArray(cfg.pairs) ? cfg.pairs : [];
+    return `<div class="page page-newyear page-memory">
+      <div class="mem-wrap">
+        <div class="ny-top">
+          <a class="back-link" href="#newyear/${level.n}/kuzia">${UI.arrowLeft} К «Трём в ряд»</a>
+          <a class="back-link" href="#newyear">Новогодние дела</a>
+        </div>
+        <div class="mem-head">
+          <div class="mem-head-copy">
+            <p class="eyebrow" style="color:#8a6432">Мемори Сеи и Фриды · Дело № ${level.n} из ${NY_LEVELS.length}</p>
+            <h1 class="mem-title">${cfg.title}</h1>
+            <p class="mem-intro">${cfg.intro}</p>
+            <div class="mem-cats"><span class="mem-cat is-seya">${UI.paw} Сея</span><span class="mem-cat is-frida">${UI.paw} Фрида</span><span class="mem-cat-note">12 карточек · 6 пар</span></div>
+          </div>
+          <div class="mem-stats" aria-label="Статистика мемори">
+            <div class="mem-stat"><b id="mem-moves">0</b><span>ходов</span></div>
+            <div class="mem-stat"><b id="mem-pairs">0/${pairs.length}</b><span>пар</span></div>
+            <div class="mem-stat"><b id="mem-best">${rec.best || '—'}</b><span>рекорд</span></div>
+          </div>
+        </div>
+        <div class="mem-layout">
+          <div class="mem-board" id="mem-board" role="group" aria-label="Игровое поле мемори: 12 карточек, 6 пар"></div>
+          <aside class="mem-side">
+            <div class="mem-hint"><div class="mem-side-head">${UI.paw}<b>Подсказка Сеи и Фриды</b></div><p>${cfg.hint}</p></div>
+            <div class="mem-notes"><div class="mem-side-head">${UI.check}<b>Собранные пары</b></div><ul id="mem-notes" class="mem-notes-list"><li class="is-empty">Открывайте по две карточки — найденные пары появятся здесь.</li></ul></div>
+            <div class="mem-actions">
+              <button class="btn btn-ghost" type="button" data-action="ny-restart-memory">${UI.replay} Перемешать заново</button>
+              ${won ? `<button class="btn btn-primary" type="button" data-action="open-ny-completion" data-n="${level.n}">${UI.book} Итоги дела</button>` : ''}
+            </div>
+          </aside>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function cleanupMemory() {
+    if (mem) {
+      clearTimeout(mem.timer);
+      mem.timer = 0;
+      mem = null;
+    }
+  }
+
+  function setupMemory(level) {
+    cleanupMemory();
+    const cfg = level.memory || {};
+    const pairs = Array.isArray(cfg.pairs) ? cfg.pairs : [];
+    const deck = [];
+    pairs.forEach((p, pi) => {
+      for (let k = 0; k < 2; k += 1) {
+        deck.push({ pair: pi, icon: p.icon, label: p.label || '', name: p.name || '', open: false, matched: false });
+      }
+    });
+    let seed = (Math.imul(level.id, 1664525) ^ (Date.now() & 0xffffffff)) >>> 0;
+    for (let i = deck.length - 1; i > 0; i -= 1) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const j = seed % (i + 1);
+      const tmp = deck[i];
+      deck[i] = deck[j];
+      deck[j] = tmp;
+    }
+    mem = { L: level, deck, open: [], matchedOrder: [], moves: 0, busy: false, won: false, timer: 0, els: [] };
+    const board = document.getElementById('mem-board');
+    if (!board) return;
+    board.innerHTML = deck.map((card, i) => {
+      const seya = card.pair % 2 === 0;
+      return `<button class="mem-card ${seya ? 'is-seya' : 'is-frida'}" type="button" data-action="memory-card" data-idx="${i}" aria-label="Закрытая карточка ${i + 1}" aria-pressed="false">
+        <span class="mem-inner">
+          <span class="mem-face mem-front" aria-hidden="true"><i>${seya ? 'С' : 'Ф'}</i>${UI.paw}</span>
+          <span class="mem-face mem-back" aria-hidden="true">${iconSvg(card.icon)}<b>${card.label}</b></span>
+        </span>
+      </button>`;
+    }).join('');
+    mem.els = Array.from(board.querySelectorAll('.mem-card'));
+    memSync();
+  }
+
+  function memSync() {
+    if (!mem) return;
+    const level = mem.L;
+    let matched = 0;
+    mem.deck.forEach((card, i) => {
+      const el = mem.els[i];
+      if (!el) return;
+      if (card.matched) matched += 1;
+      el.classList.toggle('is-open', !!card.open);
+      el.classList.toggle('is-matched', !!card.matched);
+      el.disabled = !!card.matched;
+      el.setAttribute('aria-pressed', card.open ? 'true' : 'false');
+      el.setAttribute('aria-label', card.open ? `Карточка: ${card.name}` : `Закрытая карточка ${i + 1}`);
+    });
+    const movesEl = document.getElementById('mem-moves');
+    if (movesEl) movesEl.textContent = String(mem.moves);
+    const pairsEl = document.getElementById('mem-pairs');
+    if (pairsEl) pairsEl.textContent = `${matched / 2}/${mem.deck.length / 2}`;
+    const rec = bagOf(level).memory[level.id] || { wins: 0, best: 0 };
+    const bestEl = document.getElementById('mem-best');
+    if (bestEl) bestEl.textContent = rec.best ? String(rec.best) : '—';
+    const notes = document.getElementById('mem-notes');
+    if (notes) {
+      const cfgPairs = (level.memory && level.memory.pairs) || [];
+      notes.innerHTML = mem.matchedOrder.length
+        ? mem.matchedOrder.map((pi) => {
+          const p = cfgPairs[pi];
+          return p ? `<li><b>${p.name}</b><span>${p.hint}</span></li>` : '';
+        }).join('')
+        : '<li class="is-empty">Открывайте по две карточки — найденные пары появятся здесь.</li>';
+    }
+    const side = document.querySelector('.mem-side');
+    if (side) side.classList.toggle('is-won', mem.won);
+  }
+
+  function memFlip(idx) {
+    if (!mem || mem.busy || mem.won) return;
+    const card = mem.deck[idx];
+    if (!card || card.matched || card.open) return;
+    card.open = true;
+    mem.open.push(idx);
+    if (mem.open.length === 1) {
+      sfx.select();
+      memSync();
+      return;
+    }
+    mem.moves += 1;
+    const [a, b] = mem.open;
+    if (mem.deck[a].pair === mem.deck[b].pair) {
+      mem.deck[a].matched = true;
+      mem.deck[b].matched = true;
+      mem.matchedOrder.push(mem.deck[a].pair);
+      mem.open = [];
+      sfx.place(2);
+      memSync();
+      if (mem.deck.every((c) => c.matched)) {
+        mem.won = true;
+        memSync();
+        memFinishWin();
+      }
+      return;
+    }
+    mem.busy = true;
+    sfx.click();
+    memSync();
+    mem.timer = setTimeout(() => {
+      if (!mem) return;
+      const x = mem.deck[a];
+      const y = mem.deck[b];
+      if (x && !x.matched) x.open = false;
+      if (y && !y.matched) y.open = false;
+      mem.open = [];
+      mem.busy = false;
+      mem.timer = 0;
+      memSync();
+    }, reduceMotion() ? 140 : 820);
+  }
+
+  function memFinishWin() {
+    if (!mem) return;
+    const level = mem.L;
+    const bag = bagOf(level);
+    const old = bag.memory[level.id] || { wins: 0, best: 0 };
+    const best = old.best > 0 ? Math.min(old.best, mem.moves) : mem.moves;
+    bag.memory[level.id] = { wins: (old.wins || 0) + 1, best };
+    const res = bag.results[level.id] || { stars: 1, errors: 0, hints: 0, kuzia: 0, completedAt: Date.now(), done: false };
+    res.done = true;
+    bag.results[level.id] = res;
+    state.newyear[level.n] = true;
+    save();
+    sfx.win();
+    fxConfetti(36);
+    toast(`Мемори собран за ${mem.moves} ${mem.moves === 1 ? 'ход' : 'ходов'}! Новогоднее дело № ${level.n} закрыто.`, 'good');
+    memSync();
+    const game = mem;
+    mem.timer = setTimeout(() => {
+      if (mem === game) openNyCompletion(level.n);
+    }, reduceMotion() ? 140 : 820);
+  }
+
+  function restartMemory() {
+    if (currentRoute.name === 'newyear' && (currentRoute.stage || '') === 'memory') render();
+  }
+
+  /* ─────────────── Новогодние модалки ─────────────── */
+
+  function openNyRoomModal(level, animateStars, prevStars) {
+    const result = bagOf(level).results[level.id];
+    if (!result) return;
+    clearToasts();
+    const won = kuziaWon(level.id);
+    const prev = Number(prevStars) || 0;
+    const stars = [0, 1, 2].map((i) => {
+      const on = i < (result.stars || 1);
+      if (on && animateStars && i >= prev) return starSvg(true, 'is-new', `--d:${(0.12 + (i - prev) * 0.16).toFixed(2)}s`);
+      return starSvg(on);
+    }).join('');
+    const actions = won
+      ? `<a class="btn btn-primary" href="#newyear/${level.n}/memory" data-autofocus>${UI.paw} Мемори Сеи и Фриды ${UI.arrowRight}</a>`
+      : `<a class="btn btn-primary" href="#newyear/${level.n}/kuzia" data-autofocus>${UI.paw} Играть в «Три в ряд» ${UI.arrowRight}</a>`;
+    const html = `<div class="modal-scroll">
+      <div class="modal-head">
+        <span class="modal-kicker">Новогоднее дело № ${level.n} · ${level.title}</span>
+        <button class="modal-x" type="button" data-action="close-modal" aria-label="Закрыть">${UI.close}</button>
+      </div>
+      <div class="complete-top kz-result">
+        <span class="seal-badge ${won ? 'is-gold' : 'is-pending'}">${UI.sparkle} Комната убрана</span>
+        <div class="complete-title" id="ny-room-title">${won ? 'Остался «Мемори Сеи и Фриды»' : 'Комната убрана'}</div>
+        <div class="complete-stars" role="img" aria-label="Звёзды: ${result.stars || 1} из 3">${stars}</div>
+        <p class="complete-sub">${won ? 'Кузя уже выиграл партию. Сея и Фрида перепутали любимые вещицы — соберите шесть пар, чтобы закрыть новогоднее дело.' : 'Теперь сыграйте за Кузю в «Три в ряд», а после победы соберите пары в «Мемори Сеи и Фриды».'}</p>
+        <div class="stat-row">
+          <span>Ошибки: <b>${result.errors || 0}</b></span>
+          <span>Подсказки: <b>${result.hints || 0}</b></span>
+          <span>Кузя: ${result.kuzia ? '<span class="ok">помог</span>' : 'отдыхал'}</span>
+          <span>Тайник: ${bagOf(level).secrets[level.id] ? '<span class="ok">найден</span>' : 'не найден'}</span>
+        </div>
+      </div>
+      <div class="complete-actions">
+        ${actions}
+        <button class="btn btn-ghost" type="button" data-action="replay" data-level="${level.id}">${UI.replay} Переиграть комнату</button>
+        <a class="btn btn-ghost" href="#newyear">К новогодним делам</a>
+        <button class="btn btn-ghost" type="button" data-action="close-modal">Подумать ещё</button>
+      </div>
+    </div>`;
+    openModal(html, { className: 'is-wide', labelledBy: 'ny-room-title', instant: !!modal });
+    if (animateStars && (result.stars || 1) > prev) {
+      for (let i = prev; i < (result.stars || 1); i += 1) {
+        setTimeout(() => { if (state.sound) sfx.star(i); }, 140 + (i - prev) * 170);
+      }
+    }
+  }
+
+  function openNyCompletion(n) {
+    const level = NY_BY_N.get(Number(n));
+    if (!level) return;
+    clearToasts();
+    const bag = bagOf(level);
+    const res = bag.results[level.id] || { stars: 1, errors: 0, hints: 0, kuzia: 0 };
+    const chapter = NY_CHAPTERS.find((c) => c.n === level.n) || { title: level.title, text: [level.short || ''] };
+    const paras = (Array.isArray(chapter.text) ? chapter.text : [String(chapter.text || '')]).filter(Boolean).map((p) => `<p>${p}</p>`).join('');
+    const secretFound = !!bag.secrets[level.id];
+    const secret = level.secret || { title: 'Тайник Кузи', text: '', source: '' };
+    const memRec = bag.memory[level.id] || { wins: 0, best: 0 };
+    const next = NY_BY_N.get(level.n + 1);
+    const nextAction = next
+      ? `<a class="btn btn-primary" href="#newyear/${next.n}" data-autofocus>Следующее дело № ${next.n} ${UI.arrowRight}</a>`
+      : `<a class="btn btn-primary" href="#newyear" data-autofocus>${UI.check} Все новогодние дела пройдены</a>`;
+    const secretHtml = secretFound
+      ? `<div class="ny-secret-note is-found"><div class="ny-secret-kicker">${UI.sparkle} Находка Кузи</div><b>${secret.title}</b><p>${secret.text}</p><cite>${secret.source || ''}</cite></div>`
+      : `<div class="ny-secret-note is-locked"><div class="ny-secret-kicker">${UI.sparkle} Тайник Кузи не найден</div><b>Тайник ждёт в комнате</b><p>${level.startHint || 'Вернитесь в комнату и поищите мерцающую звёздочку.'}</p></div>`;
+    const html = `<div class="modal-scroll">
+      <div class="modal-head">
+        <span class="modal-kicker">Новогоднее дело № ${level.n} из ${NY_LEVELS.length} · ${level.title}</span>
+        <button class="modal-x" type="button" data-action="close-modal" aria-label="Закрыть">${UI.close}</button>
+      </div>
+      <div class="complete-top ny-complete">
+        <span class="seal-badge is-gold">${UI.check} Новогоднее дело закрыто</span>
+        <div class="complete-title" id="ny-complete-title">Дело № ${level.n} закрыто!</div>
+        <div class="complete-stars" role="img" aria-label="Звёзды: ${res.stars || 1} из 3">${[0, 1, 2].map((i) => starSvg(i < (res.stars || 1))).join('')}</div>
+        <p class="complete-sub">Комната убрана, Кузя выиграл партию, а Сея и Фрида собрали все пары. Глава «${chapter.title}» открыта в дневнике новогодней игры.</p>
+        <div class="stat-row">
+          <span>Ошибки: <b>${res.errors || 0}</b></span>
+          <span>Подсказки: <b>${res.hints || 0}</b></span>
+          <span>Кузя: ${res.kuzia ? '<span class="ok">помог</span>' : 'отдыхал'}</span>
+          <span>Мемори: <b>${memRec.best || '—'}</b> ходов</span>
+        </div>
+      </div>
+      <div class="ny-chapter-story">
+        <div class="book-unlock-top"><span class="book-unlock-kicker">${UI.book} Новогодние приключения · Глава ${level.n}</span><span class="book-unlock-part">Зимняя история</span></div>
+        <h3 class="book-unlock-title">${chapter.title}</h3>
+        <div class="ny-complete-text">${paras}</div>
+      </div>
+      ${secretHtml}
+      <div class="complete-actions">
+        ${nextAction}
+        <button class="btn btn-ghost" type="button" data-action="replay" data-level="${level.id}">${UI.replay} Переиграть комнату</button>
+        <a class="btn btn-ghost" href="#newyear">К списку дел</a>
+      </div>
+    </div>`;
+    openModal(html, { className: 'is-wide', labelledBy: 'ny-complete-title', instant: !!modal });
+  }
+
+  function archiveHTML(tab) {
+    const active = ARCHIVE_TABS.some((t) => t.id === tab) ? tab : 'lore';
     const closed = closedCount();
     const stars = starsTotal();
     const secrets = secretsFoundCount();
@@ -1893,14 +2351,13 @@
       [errors, 'промахи'],
     ];
 
-
     const bonusFound = bonusesFoundCount();
     const bonusCards = BONUSES.map((b) => {
       const L = LEVEL_BY_ID.get(b.level);
       const art = BONUS_ART[b.cat] || '';
       if (state.bonuses[b.level]) {
         return `<article class="bonus-card is-found is-${b.cat}">
-          <div class="bonus-card-top"><span class="bonus-level">Дело № ${b.level}</span><span class="bonus-done">${UI.check} найден</span></div>
+          <div class="bonus-card-top"><span class="bonus-level">Дело № ${b.level}</span><span class="bonus-done">${UI.check} секрет открыт</span></div>
           <div class="bonus-card-main">
             <div class="bonus-portrait is-${b.cat} is-small">${art}</div>
             <div>
@@ -1918,18 +2375,22 @@
         <div class="bonus-card-top"><span class="bonus-level">Дело № ${b.level}</span><span class="bonus-lock" aria-hidden="true">${UI.lock}</span></div>
         <div class="bonus-locked-art">${art}</div>
         <div class="bonus-cat-name">${catFull(b.cat)}</div>
-        <h3 class="bonus-gift-title is-locked">Подарок не найден</h3>
+        <h3 class="bonus-gift-title is-locked">Секрет не найден</h3>
         <p class="bonus-hint">${UI.paw}<span>${b.hint}</span></p>
         <div class="bonus-card-foot">${L ? `Дело № ${b.level} · ${L.title}` : ''}</div>
       </article>`;
     }).join('');
-
 
     const shown = Math.min(LIST_BATCH, LEVELS.length);
     const loreCards = LEVELS.slice(0, shown).map(loreCardHTML).join('');
     const verdictCards = LEVELS.slice(0, shown).map(verdictCardHTML).join('');
     const kuziaCards = LEVELS.slice(0, shown).map(kuziaCardHTML).join('');
     const bookCards = LEVELS.slice(0, shown).map(bookCardHTML).join('');
+    const tabs = ARCHIVE_TABS.map((t) => {
+      const on = t.id === active;
+      return `<button class="archive-tab${on ? ' is-active' : ''}" type="button" role="tab" id="arch-tab-${t.id}" aria-selected="${on}" aria-controls="arch-panel-${t.id}" tabindex="${on ? '0' : '-1'}" data-action="archive-tab" data-tab="${t.id}">${t.label}</button>`;
+    }).join('');
+    const panel = (id, label, inner) => `<section class="archive-section archive-panel" id="arch-panel-${id}" role="tabpanel" aria-labelledby="arch-tab-${id}" aria-label="${label}"${active === id ? '' : ' hidden'}>${inner}</section>`;
 
     return `<div class="page page-archive">
       ${ambientHTML('archive')}
@@ -1938,46 +2399,32 @@
           <div>
             <p class="eyebrow" style="color:#8a6432">Дневник сыщика</p>
             <h1 class="archive-title">Записки о делах</h1>
-            <p class="archive-lead">Здесь первыми идут находки Кузи и ответы по книге, которые закрыли дела. Дальше — подарки кошек Сеи и Фриды из семьи Дьяченко, партии в «Кузины расследования», пересказ романа в 300 рассказах и новогодние приключения. Заглядывайте в тайники и ищите кошачьи следы в комнатах, чтобы заполнить дневник до последней страницы.</p>
+            <p class="archive-lead">Пять разделов дневника: находки Кузи, 20 секретов Сеи и Фриды, выводы сыщика по книге, партии в «Кузины расследования» и пересказ романа в 300 рассказах. Переключайте вкладки — всё, что найдено, собрано и разгадано, остаётся под рукой.</p>
           </div>
           <div class="archive-stats">
             ${stats.map((s) => `<div class="archive-stat"><b>${s[0]}</b><span>${s[1]}</span></div>`).join('')}
           </div>
         </div>
-        <section class="archive-section" aria-label="Находки Кузи">
+        <nav class="archive-tabs" role="tablist" aria-label="Разделы дневника">${tabs}</nav>
+        ${panel('lore', 'Находки Кузи', `
           <div class="section-head"><h2>Находки Кузи</h2><p>Тайники, спрятанные в комнатах: ${secrets} из ${LEVELS.length} найдено</p></div>
           <div class="lore-grid" data-list="lore" data-shown="${shown}">${loreCards}</div>
-          ${listMoreHTML('lore', shown)}
-        </section>
-        <section class="archive-section" aria-label="Выводы сыщика">
+          ${listMoreHTML('lore', shown)}`)}
+        ${panel('secrets', 'Секреты Сеи и Фриды', `
+          <div class="section-head"><h2>20 секретов Сеи и Фриды</h2><p>Рыжая Сея и чёрная Фрида из семьи Дьяченко спрятали 20 секретов с подсказками: ${bonusFound} из ${BONUSES.length} открыто</p></div>
+          <div class="bonus-grid">${bonusCards}</div>`)}
+        ${panel('verdict', 'Выводы сыщика', `
           <div class="section-head"><h2>Выводы сыщика</h2><p>Ответы по книге, которые закрыли дела: ${closed} из ${LEVELS.length} дел закрыто</p></div>
           <div class="verdict-list" data-list="verdict" data-shown="${shown}">${verdictCards}</div>
-          ${listMoreHTML('verdict', shown)}
-        </section>
-        <section class="archive-section" aria-label="Кошачьи подарки">
-          <div class="section-head"><h2>Подарки Сеи и Фриды</h2><p>Рыжая Сея и чёрная Фрида из семьи Дьяченко спрятали 20 следов с подсказками: ${bonusFound} из ${BONUSES.length} подарков найдено</p></div>
-          <div class="bonus-grid">${bonusCards}</div>
-        </section>
-        <section class="archive-section" aria-label="Кузины расследования">
+          ${listMoreHTML('verdict', shown)}`)}
+        ${panel('kuzia', 'Кузины расследования', `
           <div class="section-head"><h2>Кузины расследования</h2><p>«Три в ряд» с бонусами Кузи и его рассказами: ${kuziaWinsCount()} из ${LEVELS.length} партий выиграно. Победа даёт +1 нюх Кузе и открывает вопрос по книге.</p></div>
           <div class="kuzia-story-grid" data-list="kuzia" data-shown="${shown}">${kuziaCards}</div>
-          ${listMoreHTML('kuzia', shown)}
-        </section>
-        <section class="archive-section" aria-label="Краткий пересказ книги">
+          ${listMoreHTML('kuzia', shown)}`)}
+        ${panel('book', 'Книга за 300 рассказов', `
           <div class="section-head"><h2>Книга за 300 рассказов</h2><p>Краткий пересказ романа открывается последовательно, по одному рассказу за каждое закрытое дело: ${closed} из ${LEVELS.length} открыто. На 300-м рассказе история заканчивается.</p></div>
           <div class="book-grid" data-list="book" data-shown="${shown}">${bookCards}</div>
-          ${listMoreHTML('book', shown)}
-        </section>
-        <section class="archive-section" aria-label="Новогодние приключения">
-          <div class="section-head"><h2>Новогодние приключения</h2><p>Отдельная зимняя история в 30 главах: прочитано ${nyReadCount()} из ${NY_CHAPTERS.length}</p></div>
-          <div class="ny-teaser">
-            <div>
-              <h3 class="ny-teaser-title">Как граф Аверин и Кузя спасали декабрь</h3>
-              <p>Погасшие окна, остановившиеся часы на башне и маленький снежный див по имени Проша. Тридцать коротких глав для уютного зимнего вечера.</p>
-            </div>
-            <a class="btn btn-primary" href="#newyear">${nyReadCount() ? 'Продолжить чтение' : 'Начать читать'} ${UI.arrowRight}</a>
-          </div>
-        </section>
+          ${listMoreHTML('book', shown)}`)}
         <div class="archive-reset">
           <p>Хотите пройти все дела заново?</p>
           <button class="link-btn" type="button" data-action="reset-progress">Сбросить прогресс</button>
@@ -1985,6 +2432,28 @@
       </div>
       ${footerHTML(true)}
     </div>`;
+  }
+
+  function openArchiveTab(tab) {
+    if (!ARCHIVE_TABS.some((t) => t.id === tab)) return;
+    const main = document.getElementById('main');
+    if (!main) return;
+    $$('.archive-tab').forEach((btn) => {
+      const on = btn.dataset.tab === tab;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-selected', String(on));
+      btn.tabIndex = on ? 0 : -1;
+    });
+    ARCHIVE_TABS.forEach((t) => {
+      const p = document.getElementById(`arch-panel-${t.id}`);
+      if (p) p.hidden = t.id !== tab;
+    });
+    currentRoute = { name: 'archive', tab };
+    const hash = tab === 'lore' ? '#archive' : `#archive/${tab}`;
+    if (location.hash !== hash) history.replaceState(null, '', hash);
+    main.scrollTop = 0;
+    window.scrollTo(0, 0);
+    setupLists();
   }
 
   /* ─────────────── Ленивая подгрузка списков дел и дневника ─────────────── */
@@ -2087,10 +2556,15 @@
   }
 
   function doneFootHTML(result, level) {
-    const closed = !!result.deduction.correct;
     const won = !!(level && kuziaWon(level.id));
+    const ny = !!(level && isNy(level));
     let primary;
-    if (closed) primary = `<button class="btn btn-primary" type="button" data-action="open-completion">${UI.book} Итоги дела</button>`;
+    if (ny) {
+      const done = isClosed(level.id);
+      if (done) primary = `<button class="btn btn-primary" type="button" data-action="open-completion">${UI.book} Итоги дела</button>`;
+      else if (won) primary = `<a class="btn btn-primary" href="#newyear/${level.n}/memory">${UI.paw} Мемори Сеи и Фриды</a>`;
+      else primary = `<a class="btn btn-primary" href="#newyear/${level.n}/kuzia">${UI.paw} Играть в «Три в ряд»</a>`;
+    } else if (result.deduction.correct) primary = `<button class="btn btn-primary" type="button" data-action="open-completion">${UI.book} Итоги дела</button>`;
     else if (won) primary = `<button class="btn btn-primary" type="button" data-action="open-book-quiz" data-level="${level.id}">${UI.book} Ответить по книге</button>`;
     else primary = `<a class="btn btn-primary" href="#kuzia/${level.id}">${UI.paw} Играть в «Три в ряд»</a>`;
     return `<div class="tray-done-actions">
@@ -2101,44 +2575,56 @@
 
   function playNote(L, mode, attempt, result) {
     if (mode === 'done') {
+      if (isNy(L)) {
+        if (result && result.done) return `Новогоднее дело закрыто · ${result.stars || 1} из 3`;
+        if (kuziaWon(L.id)) return 'Остался «Мемори Сеи и Фриды»';
+        return 'Комната убрана · дальше «Три в ряд»';
+      }
       if (result && result.deduction.correct) return `Дело закрыто · ${result.stars} из 3`;
       if (kuziaWon(L.id)) return 'Остался вопрос по книге';
       return 'Комната убрана · дальше «Три в ряд»';
     }
-    if (!attempt) return 'Новое дело';
-    if (result && result.deduction.correct) return 'Переигровка дела';
+    if (!attempt) return isNy(L) ? 'Новое новогоднее дело' : 'Новое дело';
+    if (result && (isNy(L) ? result.done : result.deduction.correct)) return 'Переигровка дела';
     if (attempt.placed.length > 0) return `В работе · ${attempt.placed.length} из ${L.items.length}`;
-    return 'Новое дело';
+    return isNy(L) ? 'Новое новогоднее дело' : 'Новое дело';
   }
 
   function kuziaLinkHTML(level, unlocked) {
+    const href = isNy(level) ? `#newyear/${level.n}/kuzia` : `#kuzia/${level.id}`;
     return unlocked
-      ? `<a class="kuzia-link" href="#kuzia/${level.id}" aria-label="Играть в «Кузины расследования» — три в ряд">${UI.paw}<span>Кузя</span></a>`
+      ? `<a class="kuzia-link" href="${href}" aria-label="Играть в «Кузины расследования» — три в ряд">${UI.paw}<span>Кузя</span></a>`
       : `<button class="kuzia-link is-locked" type="button" data-action="kuzia-locked" aria-label="Кузя откроется после уборки комнаты" title="Сначала наведите порядок в комнате">${UI.lock}<span>Кузя</span></button>`;
   }
 
   function playHTML(level, mode, attempt, result) {
+    const ny = isNy(level);
     const room = ROOMS[level.room] || { bg: '', clutter: '', tidy: '' };
     const done = mode === 'done';
     const placedSet = new Set(done ? level.items.map((it) => it.id) : attempt.placed);
     const placedCount = placedSet.size;
-    const secretFound = !!state.secrets[level.id];
-    const bonus = BONUS_BY_LEVEL.get(level.id) || null;
+    const bag = bagOf(level);
+    const secretFound = !!bag.secrets[level.id];
+    const bonus = ny ? null : (BONUS_BY_LEVEL.get(level.id) || null);
     const bonusFound = !!(bonus && state.bonuses[bonus.level]);
     const partShort = String(PARTS[level.part] || 'Часть').split(' · ')[0];
+    const kicker = ny ? `Новогодняя игра · Дело № ${level.n} из ${NY_LEVELS.length}` : `${partShort} · Дело № ${level.id}`;
+    const backLink = ny
+      ? `<a class="back-link" href="#newyear">${UI.arrowLeft} Новогодние дела</a>`
+      : `<a class="back-link" href="#cases">${UI.arrowLeft} Все дела</a>`;
     const kuziaLink = kuziaLinkHTML(level, done || !!result);
 
     const toolbar = done
       ? `<div class="pill is-done" id="pill">${UI.check} Комната убрана</div>`
       : `<div class="pill" id="pill">Разобрано <b>${placedCount}</b> из ${level.items.length}</div>`;
 
-    return `<div class="page page-play">
+    return `<div class="page page-play${ny ? ' page-nyplay' : ''}">
       ${ambientHTML('play')}
       <div class="play">
         <div class="play-top">
-          <a class="back-link" href="#cases">${UI.arrowLeft} Все дела</a>
+          ${backLink}
           <div class="play-title-wrap">
-            <div class="play-kicker">${partShort} · Дело № ${level.id}</div>
+            <div class="play-kicker">${kicker}</div>
             <h1 class="play-title">${level.title}</h1>
           </div>
           ${kuziaLink}
@@ -2208,10 +2694,11 @@
     selectedId = null;
     const stage = $('.stage');
     if (!stage) return;
-    if (level && !state.attempts[level.id] && !state.results[level.id]) sfx.start();
+    const bag = bagOf(level);
+    if (level && !bag.attempts[level.id] && !bag.results[level.id]) sfx.start();
 
-    let attempt = state.attempts[level.id] || null;
-    let result = state.results[level.id] || null;
+    let attempt = bag.attempts[level.id] || null;
+    let result = bag.results[level.id] || null;
     if (attempt) {
       const valid = new Set(level.items.map((it) => it.id));
       attempt.placed = (Array.isArray(attempt.placed) ? attempt.placed : []).filter((id, i, arr) => valid.has(id) && arr.indexOf(id) === i);
@@ -2403,7 +2890,7 @@
     const target = pick(list);
     st.charges -= 1;
     if (st.charges < SNIFF_MAX && !st.nextAt) st.nextAt = now + SNIFF_REGEN;
-    state.sniff[play.L.id] = { charges: st.charges, nextAt: st.nextAt };
+    bagOf(play.L).sniff[play.L.id] = { charges: st.charges, nextAt: st.nextAt };
     play.attempt.kuzia = 1;
     save();
     if (selectedId === target.dataset.id) deselect();
@@ -2568,25 +3055,35 @@
 
   function finishRoom(level) {
     if (!play) return;
+    const bag = bagOf(level);
     const a = play.attempt;
-    const old = state.results[level.id] || null;
+    const old = bag.results[level.id] || null;
     const prevBest = old ? old.stars : 0;
     const attemptStars = starsFor(a);
-    const base = {
-      stars: Math.max(prevBest, attemptStars),
-      errors: old ? old.errors : a.errors,
-      hints: old ? old.hints : a.hints,
-      kuzia: old ? old.kuzia : a.kuzia,
-      completedAt: old && old.completedAt ? old.completedAt : Date.now(),
-      deduction: old && old.deduction ? { ...old.deduction } : { choice: null, attempts: 0, correct: false },
-    };
+    const base = isNy(level)
+      ? {
+        stars: Math.max(prevBest, attemptStars),
+        errors: old ? old.errors : a.errors,
+        hints: old ? old.hints : a.hints,
+        kuzia: old ? old.kuzia : a.kuzia,
+        completedAt: old && old.completedAt ? old.completedAt : Date.now(),
+        done: !!(old && old.done),
+      }
+      : {
+        stars: Math.max(prevBest, attemptStars),
+        errors: old ? old.errors : a.errors,
+        hints: old ? old.hints : a.hints,
+        kuzia: old ? old.kuzia : a.kuzia,
+        completedAt: old && old.completedAt ? old.completedAt : Date.now(),
+        deduction: old && old.deduction ? { ...old.deduction } : { choice: null, attempts: 0, correct: false },
+      };
     if (!old || attemptStars >= old.stars) {
       base.errors = a.errors;
       base.hints = a.hints;
       base.kuzia = a.kuzia;
     }
-    state.results[level.id] = base;
-    delete state.attempts[level.id];
+    bag.results[level.id] = base;
+    delete bag.attempts[level.id];
     save();
 
     play.mode = 'done';
@@ -2688,8 +3185,9 @@
   function openSecret(btn) {
     if (!play) return;
     const level = play.L;
-    if (state.secrets[level.id]) return;
-    state.secrets[level.id] = true;
+    const bag = bagOf(level);
+    if (bag.secrets[level.id]) return;
+    bag.secrets[level.id] = true;
     save();
     btn.classList.add('is-found');
     btn.disabled = true;
@@ -2886,14 +3384,19 @@
   function kuziaHTML(level) {
     const cfg = kzCfg(level);
     const clue = KZ_TYPES[cfg.clueType];
-    const best = state.kuzia[level.id] ? state.kuzia[level.id].best : 0;
-    return `<div class="page page-kuzia">
+    const ny = isNy(level);
+    const bag = bagOf(level);
+    const best = bag.kuzia[level.id] ? bag.kuzia[level.id].best : 0;
+    const backHref = ny ? `#newyear/${level.n}` : `#play/${level.id}`;
+    const backLabel = ny ? 'К комнате дела' : 'К делу';
+    const kicker = ny ? `Новогодняя игра · Дело № ${level.n} из ${NY_LEVELS.length}` : `Кузины расследования · Дело № ${level.id}`;
+    return `<div class="page page-kuzia${ny ? ' page-nykuzia' : ''}">
       ${ambientHTML('play')}
       <div class="kuzia">
         <div class="kuzia-top">
-          <a class="back-link" href="#play/${level.id}">${UI.arrowLeft} К делу</a>
+          <a class="back-link" href="${backHref}">${UI.arrowLeft} ${backLabel}</a>
           <div class="kuzia-title-wrap">
-            <div class="kuzia-kicker">Кузины расследования · Дело № ${level.id}</div>
+            <div class="kuzia-kicker">${kicker}</div>
             <h1 class="kuzia-title">${level.title}</h1>
           </div>
           <div class="kuzia-best" id="kz-best">${starSvg(true)} Рекорд: <b>${best || 0}</b></div>
@@ -3157,7 +3660,8 @@
     }
     const best = document.getElementById('kz-best');
     if (best) {
-      const b = state.kuzia[kz.L.id] ? state.kuzia[kz.L.id].best : 0;
+      const bag = bagOf(kz.L);
+      const b = bag.kuzia[kz.L.id] ? bag.kuzia[kz.L.id].best : 0;
       best.innerHTML = `${starSvg(true)} Рекорд: <b>${Math.max(b, kz.score)}</b>`;
     }
     const nose = document.getElementById('kz-nose');
@@ -3385,12 +3889,13 @@
   }
 
   function kzGrantSniff(levelId) {
+    const bag = bagOf(levelId);
     const st = sniffState(levelId, Date.now());
     if (st.charges >= SNIFF_MAX) return false;
-    const cur = state.sniff[levelId] || { charges: st.charges, nextAt: st.nextAt };
+    const cur = bag.sniff[levelId] || { charges: st.charges, nextAt: st.nextAt };
     cur.charges = Math.min(SNIFF_MAX, st.charges + 1);
     cur.nextAt = cur.charges >= SNIFF_MAX ? 0 : (cur.nextAt || Date.now() + SNIFF_REGEN);
-    state.sniff[levelId] = cur;
+    bag.sniff[levelId] = cur;
     return true;
   }
 
@@ -3403,12 +3908,13 @@
   function kzFinishWin() {
     if (!kz) return;
     const level = kz.L;
-    const old = state.kuzia[level.id] || { wins: 0, best: 0, stars: 0, reward: 0 };
+    const bag = bagOf(level);
+    const old = bag.kuzia[level.id] || { wins: 0, best: 0, stars: 0, reward: 0 };
     const stars = kzStars(kz.score, kz.cfg.target);
     const rewarded = kzGrantSniff(level.id);
     kz.rewarded = rewarded;
     kz.rewardFull = !rewarded;
-    state.kuzia[level.id] = {
+    bag.kuzia[level.id] = {
       wins: (old.wins || 0) + 1,
       best: Math.max(old.best || 0, kz.score),
       stars: Math.max(old.stars || 0, stars),
@@ -3460,16 +3966,28 @@
     if (!kz) return;
     const level = kz.L;
     const cfg = kz.cfg;
-    const rec = state.kuzia[level.id] || { wins: 0, best: 0, stars: 0, reward: 0 };
+    const ny = isNy(level);
+    const bag = bagOf(level);
+    const rec = bag.kuzia[level.id] || { wins: 0, best: 0, stars: 0, reward: 0 };
     const story = kuziaStory(level);
     const starsHtml = [0, 1, 2].map((i) => starSvg(i < rec.stars)).join('');
+    const kicker = ny ? `Новогодняя игра · Дело № ${level.n}` : `Кузины расследования · Дело № ${level.id}`;
+    const backHref = ny ? `#newyear/${level.n}` : `#play/${level.id}`;
+    const backLabel = ny ? 'К комнате дела' : `К делу № ${level.id}`;
+    const hubHref = ny ? '#newyear' : '#archive';
+    const hubLabel = ny ? 'К новогодним делам' : 'В дневник';
     let html;
     if (win) {
       const rewardLine = kz.rewarded
-        ? `Кузя довольно урчит: <b>+1 нюх</b> для дела № ${level.id}.`
+        ? (ny ? `Кузя довольно урчит: <b>+1 нюх</b> для новогоднего дела № ${level.n}.` : `Кузя довольно урчит: <b>+1 нюх</b> для дела № ${level.id}.`)
         : 'Запас нюхов Кузи и так полон — зато рекорд сохранён.';
-      const quizReady = roomDone(level.id) && !isClosed(level.id);
-      const actions = quizReady
+      const quizReady = !ny && roomDone(level.id) && !isClosed(level.id);
+      const actions = ny
+        ? `<a class="btn btn-primary" href="#newyear/${level.n}/memory" data-autofocus>${UI.paw} Мемори Сеи и Фриды ${UI.arrowRight}</a>
+           <button class="btn btn-ghost" type="button" data-action="kz-restart">${UI.replay} Ещё партия</button>
+           <a class="btn btn-ghost" href="#newyear/${level.n}">К комнате дела</a>
+           <a class="btn btn-ghost" href="#newyear">К новогодним делам</a>`
+        : quizReady
         ? `<button class="btn btn-primary" type="button" data-action="open-book-quiz" data-level="${level.id}" data-autofocus>${UI.book} Ответить по книге</button>
            <button class="btn btn-ghost" type="button" data-action="kz-restart">${UI.replay} Ещё партия</button>
            <a class="btn btn-ghost" href="#play/${level.id}">К делу № ${level.id}</a>
@@ -3479,7 +3997,7 @@
            <a class="btn btn-ghost" href="#archive">В дневник</a>`;
       html = `<div class="modal-scroll">
         <div class="modal-head">
-          <span class="modal-kicker">Кузины расследования · Дело № ${level.id}</span>
+          <span class="modal-kicker">${kicker}</span>
           <button class="modal-x" type="button" data-action="close-modal" aria-label="Закрыть">${UI.close}</button>
         </div>
         <div class="complete-top kz-result">
@@ -3504,7 +4022,7 @@
     } else {
       html = `<div class="modal-scroll">
         <div class="modal-head">
-          <span class="modal-kicker">Кузины расследования · Дело № ${level.id}</span>
+          <span class="modal-kicker">${kicker}</span>
           <button class="modal-x" type="button" data-action="close-modal" aria-label="Закрыть">${UI.close}</button>
         </div>
         <div class="complete-top kz-result">
@@ -3518,7 +4036,8 @@
         </div>
         <div class="complete-actions">
           <button class="btn btn-primary" type="button" data-action="kz-restart" data-autofocus>${UI.replay} Попробовать снова</button>
-          <a class="btn btn-ghost" href="#play/${level.id}">К делу № ${level.id}</a>
+          <a class="btn btn-ghost" href="${backHref}">${backLabel}</a>
+          <a class="btn btn-ghost" href="${hubHref}">${hubLabel}</a>
         </div>
       </div>`;
     }
@@ -3526,6 +4045,14 @@
   }
 
   function restartKuzia() {
+    if (kz) {
+      const L = kz.L;
+      if (isNy(L)) {
+        if (currentRoute.name === 'newyear' && currentRoute.n === L.n && currentRoute.stage === 'kuzia') render();
+        else location.hash = `#newyear/${L.n}/kuzia`;
+        return;
+      }
+    }
     if (currentRoute.name === 'kuzia') render();
     else if (kz) location.hash = `#kuzia/${kz.L.id}`;
   }
@@ -3779,6 +4306,10 @@
       case 'kz-tile': kzTap(Number(actEl.dataset.idx)); break;
       case 'kz-nose': kzNose(); break;
       case 'kz-restart': restartKuzia(); break;
+      case 'memory-card': memFlip(Number(actEl.dataset.idx)); break;
+      case 'ny-restart-memory': sfx.click(); restartMemory(); break;
+      case 'open-ny-completion': sfx.click(); openNyCompletion(Number(actEl.dataset.n)); break;
+      case 'archive-tab': sfx.click(); openArchiveTab(actEl.dataset.tab); break;
       case 'secret': openSecret(actEl); break;
       case 'bonus': openBonus(actEl); break;
       case 'toggle-fullscreen': sfx.click(); toggleFullscreen(); break;
@@ -3815,6 +4346,23 @@
       }
       if (e.key === 'Tab') { trapFocus(e); return; }
     }
+    const tabBtn = e.target && e.target.closest ? e.target.closest('.archive-tab') : null;
+    if (tabBtn && (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'Home' || e.key === 'End')) {
+      const idx = ARCHIVE_TABS.findIndex((t) => t.id === tabBtn.dataset.tab);
+      if (idx >= 0) {
+        e.preventDefault();
+        let nextIdx = idx;
+        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % ARCHIVE_TABS.length;
+        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + ARCHIVE_TABS.length) % ARCHIVE_TABS.length;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = ARCHIVE_TABS.length - 1;
+        const next = ARCHIVE_TABS[nextIdx];
+        openArchiveTab(next.id);
+        const el = document.getElementById(`arch-tab-${next.id}`);
+        if (el) el.focus();
+      }
+      return;
+    }
     if (e.key === 'Escape' && selectedId) { deselect(); }
   }
 
@@ -3823,7 +4371,10 @@
     const parts = raw.split('/');
     const name = parts[0];
     if (name === 'cases') return { name: 'cases' };
-    if (name === 'archive') return { name: 'archive' };
+    if (name === 'archive') {
+      const tab = parts[1] && ARCHIVE_TABS.some((t) => t.id === parts[1]) ? parts[1] : 'lore';
+      return { name: 'archive', tab };
+    }
     if (name === 'play') {
       const id = parseInt(parts[1], 10);
       if (id) return { name: 'play', id };
@@ -3836,7 +4387,9 @@
     }
     if (name === 'newyear') {
       const n = parseInt(parts[1], 10);
-      return { name: 'newyear', n: n > 0 ? n : 0 };
+      if (!(n > 0)) return { name: 'newyear', n: 0, stage: 'hub' };
+      const sub = parts[2];
+      return { name: 'newyear', n, stage: sub === 'kuzia' || sub === 'memory' ? sub : 'room' };
     }
     return { name: 'home' };
   }
@@ -3849,6 +4402,7 @@
   function render() {
     cleanupPlay();
     cleanupKuzia();
+    cleanupMemory();
     cleanupLists();
     clearModalDOM();
     document.body.classList.toggle('sound-on', state.sound);
@@ -3858,13 +4412,72 @@
     if (!app) return;
 
     if (route.name === 'newyear') {
-      if (!NY_CHAPTERS.length) { location.replace('#archive'); return; }
-      if (route.n && !NY_CHAPTERS.some((c) => c.n === route.n)) { location.replace('#newyear'); return; }
-      if (route.n && !state.newyear[route.n]) { state.newyear[route.n] = true; save(); }
+      if (!NY_LEVELS.length) { location.replace('#home'); return; }
+      if (!route.n) {
+        currentRoute = route;
+        document.title = 'Новогодняя игра · Граф Аверин';
+        app.innerHTML = headerHTML('home') + `<main id="main" tabindex="-1">${newyearHubHTML()}</main>`;
+        markPageIn();
+        window.scrollTo(0, 0);
+        syncTgChrome();
+        return;
+      }
+      const level = NY_BY_N.get(route.n);
+      if (!level) { location.replace('#newyear'); return; }
+      if (!isUnlocked(level)) {
+        toast(`Сначала пройдите новогоднее дело № ${level.n - 1} — тогда откроется дело № ${level.n}.`, 'bad');
+        location.replace('#newyear');
+        return;
+      }
+      const stage = route.stage || 'room';
+      if (stage === 'kuzia') {
+        if (!roomDone(level.id)) {
+          toast(`Сначала наведите порядок в комнате новогоднего дела № ${level.n} — тогда откроется «Три в ряд».`, 'bad');
+          location.replace(`#newyear/${level.n}`);
+          return;
+        }
+        currentRoute = route;
+        document.title = `Три в ряд · ${level.title} · Граф Аверин`;
+        app.innerHTML = headerHTML('home') + `<main id="main" tabindex="-1">${kuziaHTML(level)}</main>`;
+        markPageIn();
+        setupKuzia(level);
+        window.scrollTo(0, 0);
+        syncTgChrome();
+        return;
+      }
+      if (stage === 'memory') {
+        if (!kuziaWon(level.id)) {
+          toast(`Сначала выиграйте в «Три в ряд» в новогоднем деле № ${level.n} — тогда откроется «Мемори Сеи и Фриды».`, 'bad');
+          location.replace(`#newyear/${level.n}/kuzia`);
+          return;
+        }
+        currentRoute = route;
+        document.title = `Мемори Сеи и Фриды · ${level.title} · Граф Аверин`;
+        app.innerHTML = headerHTML('home') + `<main id="main" tabindex="-1">${memoryHTML(level)}</main>`;
+        markPageIn();
+        setupMemory(level);
+        window.scrollTo(0, 0);
+        syncTgChrome();
+        return;
+      }
       currentRoute = route;
-      document.title = (route.n ? `Глава ${route.n} · Новогодние приключения` : 'Новогодние приключения') + ' · Граф Аверин';
-      app.innerHTML = headerHTML('archive') + `<main id="main" tabindex="-1">${newyearHTML(route.n)}</main>`;
+      document.title = `${level.title} · Новогодняя игра · Граф Аверин`;
+      const bag = bagOf(level);
+      const result = bag.results[level.id] || null;
+      let attempt = bag.attempts[level.id] || null;
+      if (!attempt && !result) {
+        attempt = freshAttempt();
+        bag.attempts[level.id] = attempt;
+        save();
+      }
+      if (attempt) {
+        const valid = new Set(level.items.map((it) => it.id));
+        attempt.placed = (Array.isArray(attempt.placed) ? attempt.placed : []).filter((id, i, arr) => valid.has(id) && arr.indexOf(id) === i);
+      }
+      const mode = attempt ? 'active' : 'done';
+      app.innerHTML = headerHTML('home') + `<main id="main" tabindex="-1">${playHTML(level, mode, attempt, result)}</main>`;
       markPageIn();
+      setupPlay(level);
       window.scrollTo(0, 0);
       syncTgChrome();
       return;
@@ -3930,8 +4543,10 @@
       setupLists();
     } else if (route.name === 'archive') {
       currentRoute = route;
+      const canon = route.tab === 'lore' ? '#archive' : `#archive/${route.tab}`;
+      if (location.hash !== canon) history.replaceState(null, '', canon);
       document.title = 'Дневник сыщика · Граф Аверин';
-      app.innerHTML = headerHTML('archive') + `<main id="main" tabindex="-1">${archiveHTML()}</main>`;
+      app.innerHTML = headerHTML('archive') + `<main id="main" tabindex="-1">${archiveHTML(route.tab)}</main>`;
       setupLists();
     } else {
       currentRoute = { name: 'home' };
