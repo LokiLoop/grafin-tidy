@@ -272,52 +272,43 @@
       });
       return;
     }
+    // Россыпь по всему полю: предметы случайно распределяются по ячейкам
+    // без привязки к категориям, со случайным поворотом, масштабом и слоем.
+    const xMin = 8;
+    const xMax = 92;
+    const yMin = 15;
+    const yMax = 92;
+    const cols = Math.max(1, Math.ceil(Math.sqrt(n * 1.15)));
+    const rows = Math.max(1, Math.ceil(n / cols));
+    const cellW = (xMax - xMin) / cols;
+    const cellH = (yMax - yMin) / rows;
+    const cells = roomShuffle(Array.from({ length: cols * rows }, (_, i) => i), rng).slice(0, n);
     const order = roomShuffle(items.map((_, i) => i), rng);
-    const clusterSize = modeId === 'hard' ? 4 : 3;
-    const clusters = Math.ceil(n / clusterSize);
-    const cols = Math.max(1, Math.ceil(Math.sqrt(clusters * 1.35)));
-    const rows = Math.max(1, Math.ceil(clusters / cols));
-    const xPad = 12;
-    const xSpan = 76;
-    const yPad = 20;
-    const ySpan = 67;
-    const cellW = xSpan / cols;
-    const cellH = ySpan / rows;
+    const zOrder = roomShuffle(items.map((_, i) => i), rng);
+    const zOf = new Map(zOrder.map((idx, pos) => [idx, 2 + pos]));
     const avoid = [];
     if (level.secret && Number.isFinite(Number(level.secret.x))) avoid.push([Number(level.secret.x), Number(level.secret.y)]);
     const bonus = BONUS_BY_LEVEL.get(level.id);
     if (bonus) avoid.push([bonus.x, bonus.y]);
-    for (let c = 0; c < clusters; c += 1) {
-      const ci = order.slice(c * clusterSize, (c + 1) * clusterSize);
-      const col = c % cols;
-      const row = Math.floor(c / cols);
-      const lastCount = clusters - row * cols;
-      const inRow = row === rows - 1 ? lastCount : cols;
-      const startCol = (cols - inRow) / 2;
-      const cx = xPad + (startCol + col + 0.5) * cellW + (rng() - 0.5) * cellW * 0.14;
-      const cy = yPad + (row + 0.5) * cellH + (rng() - 0.5) * cellH * 0.12;
-      const k = ci.length;
-      ci.forEach((idx, layer) => {
-        const it = items[idx];
-        const ang = layer * 2.35 + c * 0.83 + rng() * 0.7;
-        const radX = k > 1 ? (0.55 + layer * 0.34) * Math.min(cellW * 0.24, 4.4) : 0;
-        const radY = k > 1 ? (0.55 + layer * 0.34) * Math.min(cellH * 0.22, 4.0) : 0;
-        let x = cx + Math.cos(ang) * radX + (rng() - 0.5) * 1.2;
-        let y = cy + Math.sin(ang) * radY + (rng() - 0.5) * 1.2;
-        x = Math.max(9, Math.min(91, x));
-        y = Math.max(17, Math.min(91, y));
-        avoid.forEach(([ax, ay]) => {
-          if (Math.abs(x - ax) < 8 && Math.abs(y - ay) < 10) {
-            x = x < ax ? Math.max(8, ax - 10) : Math.min(92, ax + 10);
-          }
-        });
-        it.x = Math.round(x * 10) / 10;
-        it.y = Math.round(y * 10) / 10;
-        it.r = Math.round(rng() * 42 - 21);
-        it.s = Math.round((0.97 + rng() * 0.08) * 100) / 100;
-        it.z = 2 + layer * clusters + c;
-      });
-    }
+    order.forEach((idx, k) => {
+      const it = items[idx];
+      const cell = cells[k];
+      const col = cell % cols;
+      const row = Math.floor(cell / cols);
+      let x = 50;
+      let y = 50;
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        x = xMin + (col + 0.5 + (rng() - 0.5) * 0.96) * cellW;
+        y = yMin + (row + 0.5 + (rng() - 0.5) * 0.96) * cellH;
+        const blocked = avoid.some(([ax, ay]) => Math.abs(x - ax) < 9 && Math.abs(y - ay) < 11);
+        if (!blocked) break;
+      }
+      it.x = Math.round(Math.max(xMin, Math.min(xMax, x)) * 10) / 10;
+      it.y = Math.round(Math.max(yMin, Math.min(yMax, y)) * 10) / 10;
+      it.r = Math.round(rng() * 42 - 21);
+      it.s = Math.round((0.97 + rng() * 0.08) * 100) / 100;
+      it.z = zOf.get(idx) || (2 + idx);
+    });
   }
 
   function roomFor(level, diffId) {
