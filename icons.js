@@ -1,4 +1,4 @@
-/* Граф Аверин · Уютные дела — рисованный набор предметов (52 SVG-иконки). */
+/* Граф Аверин · Уютные дела — рисованный набор предметов (80 SVG-иконок). */
 (function () {
   const wrap = (inner) =>
     `<svg class="icon-svg" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><g fill="none" stroke="#2c1c15" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round">${inner}</g></svg>`;
@@ -561,6 +561,72 @@
       <circle cx="36" cy="18" r="2.4" fill="#f2d35a"/><circle cx="47" cy="17" r="2.4" fill="#f2d35a"/>
       <path d="M31 23c2 3 6 3 8 1M50 19l3 1" stroke="#b83c45" stroke-width="2" fill="none"/>
       <path d="M45 24v6l4 2M45 30l-4 2" stroke="#b83c45" stroke-width="2" fill="none"/>
+    `),
+    gingerbread: wrap(`
+      <path d="M32 9c5 0 8 4 8 8l10 2c4 1 6 5 5 9-1 3-4 5-8 5l-6 2 3 15c1 4-2 7-5 7-3 0-5-2-6-5l-2-11-2 11c-1 3-3 5-6 5-3 0-6-3-5-7l3-15-6-2c-4 0-7-2-8-5-1-4 1-8 5-9l10-2c0-4 3-8 8-8z" fill="#b9783b"/>
+      <circle cx="28" cy="17" r="1.8" fill="#3a2415"/><circle cx="36" cy="17" r="1.8" fill="#3a2415"/>
+      <path d="M28 23c2 2 6 2 8 0" fill="none"/>
+      <path d="M22 33c4 3 16 3 20 0M25 42c3 2 11 2 14 0M29 48h6" stroke="#fff4df" stroke-width="2.2" fill="none"/>
+      <circle cx="32" cy="35" r="2.2" fill="#c43d3d"/><circle cx="32" cy="44" r="2.2" fill="#3d8a5c"/>
+    `),
+    honey: wrap(`
+      <path d="M18 26c0-5 5-8 14-8s14 3 14 8v22c0 5-6 8-14 8s-14-3-14-8z" fill="#e3a83d"/>
+      <path d="M18 32c5 4 23 4 28 0" fill="none" stroke="#f7d47a" stroke-width="3"/>
+      <path d="M19 23c2-3 7-5 13-5s11 2 13 5" fill="#fff0c2" stroke="none"/>
+      <path d="M46 14c5 3 8 8 8 15M54 29c0 5-4 8-8 8" fill="none" stroke="#8f6229" stroke-width="3"/>
+      <path d="M25 38c2 2 5 2 7 0M36 44c2 2 5 2 7 0" stroke="#8f6229" stroke-width="2" fill="none"/>
+      <rect x="14" y="20" width="36" height="6" rx="3" fill="#c98c3a"/>
+    `),
+    creamer: wrap(`
+      <path d="M20 22h22l4 27c1 5-3 8-8 8H24c-5 0-9-3-8-8z" fill="#eef2ee"/>
+      <path d="M42 28c8 0 12 5 12 11s-5 10-12 10" fill="none" stroke="#7b9aa0" stroke-width="4"/>
+      <path d="M20 22c3-5 19-5 22 0" fill="#cfe2e0"/>
+      <path d="M18 36h27" stroke="#7b9aa0" stroke-width="2.4" fill="none"/>
+      <path d="M27 44c2 5 9 5 11 0" fill="#f6faf7" stroke="#7b9aa0" stroke-width="2"/>
+      <path d="M26 29c2-2 5-3 8-3" stroke="#fff" stroke-width="2.2" fill="none"/>
+    `),
+    bowl: wrap(`
+      <path d="M10 30h44c0 14-8 23-22 23S10 44 10 30z" fill="#c9554b"/>
+      <path d="M13 37h38" stroke="#f3d6a2" stroke-width="2.4" fill="none"/>
+      <ellipse cx="32" cy="30" rx="22" ry="6" fill="#f0dfb9"/>
+      <ellipse cx="32" cy="30" rx="16" ry="3.4" fill="#7a4c2c"/>
+      <path d="M22 45c4 4 16 4 20 0" stroke="#8f2f2f" stroke-width="2.4" fill="none"/>
+      <circle cx="27" cy="30" r="1.7" fill="#e8b05c"/><circle cx="35" cy="29" r="1.7" fill="#e8b05c"/>
+    `),
+    bell: wrap(`
+      <path d="M22 14c0-8 20-8 20 0" fill="none" stroke="#b8404a" stroke-width="3.4"/>
+      <path d="M26 18c0-4 12-4 12 0" fill="none" stroke="#b8404a" stroke-width="3"/>
+      <circle cx="32" cy="38" r="17" fill="#e8b84f"/>
+      <path d="M16 38c5 3 27 3 32 0M32 21v34" stroke="#9a6a25" stroke-width="2.4" fill="none"/>
+      <circle cx="32" cy="38" r="4" fill="#6b451c"/>
+      <path d="M32 55v4" stroke="#6b451c" stroke-width="3"/>
+      <circle cx="32" cy="60" r="3" fill="#9a6a25"/>
+    `),
+    slipper: wrap(`
+      <path d="M9 43c0-7 6-11 14-11 7 0 10-4 13-9 3-6 9-8 14-5 5 4 6 12 5 20-1 6-5 10-12 10H16c-4 0-7-2-7-5z" fill="#6f8fb0"/>
+      <path d="M9 45c9 4 34 4 46-2" stroke="#3e566f" stroke-width="3" fill="none"/>
+      <path d="M27 34c7 3 15 3 22-1" stroke="#f1dfba" stroke-width="4" fill="none"/>
+      <circle cx="38" cy="25" r="3" fill="#f1dfba"/>
+      <path d="M14 43c7 2 30 2 38-1" stroke="#91b0cc" stroke-width="2" fill="none"/>
+    `),
+    catnip: wrap(`
+      <path d="M32 54V22" stroke="#3f7a4a" stroke-width="3.4" fill="none"/>
+      <path d="M32 36c-9 0-15-5-16-13 9 0 15 5 16 13zM32 30c7-2 11-7 12-14-8 1-12 6-12 14zM32 46c-7 0-12-4-14-10 7 0 12 4 14 10zM32 42c6-1 10-5 11-11-6 1-10 5-11 11z" fill="#7fb069"/>
+      <path d="M22 53h20l-3 5H25z" fill="#b5763d"/>
+      <path d="M25 53h14" stroke="#8f5626" stroke-width="2"/>
+    `),
+    ribbon: wrap(`
+      <path d="M30 28C20 18 8 17 8 27s10 13 22 6zM34 28c10-10 22-11 22-1s-10 13-22 6z" fill="#c84a5a"/>
+      <path d="M29 34 19 54M35 34l10 20" stroke="#c84a5a" stroke-width="6" fill="none"/>
+      <path d="M19 54l-5-5M45 54l5-5" stroke="#8f2f3d" stroke-width="2.4" fill="none"/>
+      <circle cx="32" cy="32" r="8" fill="#e06b79"/>
+      <circle cx="32" cy="32" r="3" fill="#f6d38a"/>
+    `),
+    cushion: wrap(`
+      <path d="M14 22c8-5 28-5 36 0 5 8 5 22 0 30-8 5-28 5-36 0-5-8-5-22 0-30z" fill="#b06a7a"/>
+      <path d="M19 26c7-3 19-3 26 0 3 7 3 17 0 24-7 3-19 3-26 0-3-7-3-17 0-24z" fill="#c98695"/>
+      <path d="M22 23l-5-5M42 23l5-5M22 51l-5 5M42 51l5 5" stroke="#e3b96c" stroke-width="3"/>
+      <circle cx="32" cy="38" r="4" fill="#e3b96c"/>
     `),
     badger: wrap(`
       <path d="M10 34c0-15 10-24 22-24s22 9 22 24c0 12-10 22-22 22S10 46 10 34z" fill="#8d8d86"/>

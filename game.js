@@ -91,13 +91,13 @@
     },
     normal: {
       id: 'normal', name: 'Сыщик', tag: 'Средне',
-      desc: '36 предметов, 4 коробки и коробка для 5 вещей, 3 подсказки. «Три в ряд»: 6×6, 5 фишек, 20 ходов.',
+      desc: '36 предметов, 4 коробки и временная коробка для 5 вещей, 3 подсказки. «Три в ряд»: 6×6, 5 фишек, 20 ходов.',
       item: 1, hints: 3, three: 1, two: 4, items: 36, extraBox: 5,
       kz: { board: 6, types: 5, moves: 20, targetMul: 1, clueDelta: 0, nose: 1 },
     },
     hard: {
       id: 'hard', name: 'Туман', tag: 'Сложно',
-      desc: '72 предмета, 4 коробки и коробка для 5 вещей, 2 подсказки. «Три в ряд»: 7×7, 6 фишек, 18 ходов.',
+      desc: '72 уникальных предмета, 4 коробки и временная коробка для 5 вещей, 2 подсказки. «Три в ряд»: 7×7, 6 фишек, 18 ходов.',
       item: 0.88, hints: 2, three: 0, two: 2, items: 72, extraBox: 5,
       kz: { board: 7, types: 6, moves: 18, targetMul: 1.35, clueDelta: 1, nose: 1 },
     },
@@ -109,11 +109,37 @@
   const ROOM_FULL_CACHE = new Map();
   const ROOM_CACHE = new Map();
   let ROOM_CAT_POOLS = null;
-  const EXTRA_SUFFIXES = [
-    'из тайника', 'с биркой', 'на память', 'из сундука', 'с ленточкой', 'в футляре',
-    'с гравировкой', 'из чулана', 'с запиской', 'из мастерской', 'с узором',
-    'с секретом', 'из коробочки', 'с инициалами',
+  let ROOM_ICON_POOL = null;
+  const ROOM_NEW_ITEMS = [
+    { icon: 'gingerbread', name: 'Пряник' },
+    { icon: 'honey', name: 'Медок' },
+    { icon: 'creamer', name: 'Сливки' },
+    { icon: 'bowl', name: 'Миска' },
+    { icon: 'bell', name: 'Бубенчик' },
+    { icon: 'slipper', name: 'Тапок' },
+    { icon: 'catnip', name: 'Кошачья мята' },
+    { icon: 'ribbon', name: 'Ленточка' },
+    { icon: 'cushion', name: 'Подушечка' },
   ];
+  const ROOM_CAT_THEMES = {
+    evidence: ['detective'], clues: ['detective'], clues8: ['detective'], clues9: ['detective'], evidence10: ['detective'], traces: ['detective'], service: ['detective'],
+    papers: ['detective', 'home'], money: ['detective', 'home'], office: ['detective', 'home'], secrets: ['magic', 'detective'],
+    magic: ['magic'], magic5: ['magic'], magic6: ['magic'], light: ['magic', 'home'], light4: ['magic', 'home'], waste: ['magic'],
+    tea: ['food'], baking: ['food'], dishes: ['food'], snack: ['food'], table3: ['food'], table6: ['food'], feast: ['food', 'holiday'], warm: ['food', 'home'], warmth: ['food', 'home', 'pets'],
+    kuzia: ['pets'], kuzia2: ['pets'], beasts: ['pets'], pets: ['pets'], garden: ['home', 'pets'], care: ['pets', 'home'],
+    china: ['home', 'magic'], boy: ['home', 'detective'], estate: ['home', 'detective'], luxury: ['home', 'detective'], toilet: ['home', 'fashion'], beauty: ['fashion', 'home'], wardrobe: ['fashion', 'home'], decor: ['home', 'holiday'], gifts: ['holiday', 'home'], winter: ['home', 'holiday'], help: ['home', 'care'], medicine: ['home', 'care'],
+  };
+  const ROOM_ICON_THEMES = {
+    magnifier: ['detective'], photo: ['detective'], key: ['detective', 'home'], notebook: ['detective'], orb: ['magic'], candle: ['magic', 'home'], cards: ['magic'], amulet: ['magic'],
+    cup: ['food'], pirozhok: ['food'], jam: ['food'], lemon: ['food'], fish: ['food', 'pets'], yarn: ['pets', 'home'], feather: ['pets', 'home'], mouse: ['pets'],
+    vatrushka: ['food'], sushki: ['food'], plyushka: ['food'], samovar: ['food'], teapot: ['food'], sugar_bowl: ['food'],
+    cap: ['detective', 'fashion'], whistle: ['detective'], handcuffs: ['detective'], folder: ['detective', 'home'], candelabra: ['magic', 'home'], lantern: ['magic', 'home'], matches: ['magic', 'home'],
+    fan: ['fashion', 'home'], gloves: ['fashion', 'home'], brooch: ['fashion', 'magic'], mirror: ['magic', 'fashion', 'home'], glass: ['food'], cake: ['food', 'holiday'], bottle: ['food'], apple: ['food'], mask: ['detective', 'magic', 'holiday'],
+    letter: ['detective'], casket: ['magic', 'home'], flashlight: ['detective', 'home'], paw: ['pets', 'detective'], note: ['detective'], bandage: ['home', 'care'], potion: ['magic', 'home'], scarf: ['fashion', 'home'], hotwater: ['home', 'care'],
+    rune: ['magic'], crystal: ['magic'], shard: ['magic'], stardust: ['magic'], blanket: ['pets', 'home'], vase: ['home', 'magic'], screen: ['home'], ring: ['magic', 'fashion'], spoon: ['food'], book: ['detective', 'home'], glasses: ['detective'], typewriter: ['detective'], stamp: ['detective'], gramophone: ['home'], umbrella: ['home', 'fashion'],
+    lynx: ['pets'], owl: ['pets', 'home'], fox: ['pets', 'detective'], snake: ['pets'], badger: ['pets'], collar: ['pets', 'detective'], lantern_cn: ['home', 'magic'], portrait: ['detective', 'home'], clock: ['detective', 'home'],
+    gingerbread: ['food', 'holiday'], honey: ['food'], creamer: ['food'], bowl: ['pets', 'food'], bell: ['pets', 'holiday'], slipper: ['pets', 'home'], catnip: ['pets'], ribbon: ['pets', 'fashion', 'holiday'], cushion: ['pets', 'home'],
+  };
 
   function roomRng(seed) {
     let a = (seed >>> 0) || 1;
@@ -162,51 +188,73 @@
     return map;
   }
 
+  function roomIconPool() {
+    if (ROOM_ICON_POOL) return ROOM_ICON_POOL;
+    const map = new Map();
+    const add = (icon, name) => {
+      if (!icon || !name || map.has(icon)) return;
+      if (window.ICONS && !window.ICONS[icon]) return;
+      map.set(icon, { icon, name });
+    };
+    LEVELS.forEach((L) => (L.items || []).forEach((it) => add(it.icon, it.name)));
+    NY_LEVELS.forEach((L) => (L.items || []).forEach((it) => add(it.icon, it.name)));
+    ROOM_NEW_ITEMS.forEach((it) => add(it.icon, it.name));
+    ROOM_ICON_POOL = Array.from(map.values());
+    return ROOM_ICON_POOL;
+  }
+
   function fullRoomItemsFor(level) {
     if (ROOM_FULL_CACHE.has(level.id)) return ROOM_FULL_CACHE.get(level.id);
     const pools = roomCategoryPools();
-    const result = [];
+    const iconPool = roomIconPool();
+    const canonical = new Map(iconPool.map((p) => [p.icon, p]));
+    const usedIcons = new Set();
+    const usedNames = new Set();
+    const lists = [];
+    const addItem = (entry, icon, name) => {
+      if (entry.list.length >= 18 || usedIcons.has(icon) || usedNames.has(name)) return false;
+      const idx = entry.list.length;
+      entry.list.push({
+        icon, name, cat: entry.cat.id, category: entry.cat, levelId: level.id,
+        id: `${level.id}-${entry.cat.id}-${idx}`, x: 0, y: 0, r: 0, s: 1,
+      });
+      usedIcons.add(icon);
+      usedNames.add(name);
+      return true;
+    };
     level.categories.forEach((cat) => {
-      const base = (level.items || []).filter((it) => it.cat === cat.id).map((it) => ({ ...it }));
-      const list = base.slice();
-      const usedNames = new Set(list.map((it) => it.name));
-      const usedIcons = new Set(list.map((it) => it.icon));
+      const entry = { cat, list: [] };
+      lists.push(entry);
+      (level.items || []).filter((it) => it.cat === cat.id).forEach((it) => {
+        if (usedIcons.has(it.icon) || usedNames.has(it.name)) return;
+        entry.list.push({ ...it });
+        usedIcons.add(it.icon);
+        usedNames.add(it.name);
+      });
       const rng = roomRng(roomHash(`${level.id}:${cat.id}:pool`));
-      const pool = roomShuffle((pools.get(cat.id) || []).filter((p) => !usedNames.has(p.name)), rng);
-      const addExtra = (icon, name) => {
-        if (list.length >= 18 || usedNames.has(name)) return false;
-        const idx = list.length;
-        list.push({
-          icon, name, cat: cat.id, category: cat, levelId: level.id,
-          id: `${level.id}-${cat.id}-${idx}`, x: 0, y: 0, r: 0, s: 1,
-        });
-        usedNames.add(name);
-        usedIcons.add(icon);
-        return true;
-      };
-      pool.filter((p) => !usedIcons.has(p.icon)).forEach((p) => {
-        if (list.length < 18) addExtra(p.icon, p.name);
-      });
-      pool.forEach((p) => {
-        if (list.length < 18) addExtra(p.icon, p.name);
-      });
-      const seeds = list.slice(0, Math.max(4, base.length)).map((it) => ({ icon: it.icon, name: it.name }));
-      let cycle = 0;
-      while (list.length < 18 && seeds.length) {
-        const seed = seeds[cycle % seeds.length];
-        const suffix = EXTRA_SUFFIXES[(cycle + level.id + cat.id.length) % EXTRA_SUFFIXES.length];
-        let name = `${seed.name} ${suffix}`;
-        let guard = 0;
-        while (usedNames.has(name) && guard < EXTRA_SUFFIXES.length * 3) {
-          guard += 1;
-          name = `${seed.name} ${EXTRA_SUFFIXES[(cycle + guard) % EXTRA_SUFFIXES.length]}`;
-        }
-        if (usedNames.has(name)) name = `${seed.name} · ${list.length + 1}`;
-        addExtra(seed.icon, name);
-        cycle += 1;
-      }
-      result.push(...list);
+      const ownPool = roomShuffle((pools.get(cat.id) || []).map((p) => canonical.get(p.icon) || p), rng);
+      ownPool.forEach((p) => addItem(entry, p.icon, p.name));
     });
+    const remaining = roomShuffle(iconPool.filter((p) => !usedIcons.has(p.icon) && !usedNames.has(p.name)), roomRng(roomHash(`${level.id}:global`)));
+    while (remaining.length && lists.some((entry) => entry.list.length < 18)) {
+      let added = false;
+      lists.forEach((entry) => {
+        if (entry.list.length >= 18 || !remaining.length) return;
+        const themes = ROOM_CAT_THEMES[entry.cat.id] || [];
+        let bestIdx = 0;
+        let bestScore = -1;
+        for (let i = 0; i < remaining.length; i += 1) {
+          const iconThemes = ROOM_ICON_THEMES[remaining[i].icon] || [];
+          const score = iconThemes.reduce((n, t) => n + (themes.indexOf(t) >= 0 ? 1 : 0), 0);
+          if (score > bestScore) { bestScore = score; bestIdx = i; }
+        }
+        const pick = remaining.splice(bestIdx, 1)[0];
+        if (addItem(entry, pick.icon, pick.name)) added = true;
+      });
+      if (!added) break;
+    }
+    const result = [];
+    lists.forEach((entry) => result.push(...entry.list));
     ROOM_FULL_CACHE.set(level.id, result);
     return result;
   }
@@ -1421,6 +1469,7 @@
   let modalCloseTimer = 0;
   let drag = null;
   let selectedId = null;
+  let selectedWildId = null;
   let play = null;
   let currentRoute = { name: 'home' };
   let listObs = null;
@@ -1525,7 +1574,7 @@
   function openHelp() {
     const steps = [
       ['Найдите предметы', 'В комнате спрятано 16, 36 или 72 предмета — в зависимости от сложности. Они перемешаны с мебелью, книгами и чашками. Присматривайтесь к столам, полкам и тёмным углам.'],
-      ['Разложите по коробкам', 'Нажмите на предмет, затем на подходящую коробку — или перетащите его мышью. Предметы лежат слоями: сначала уберите верхние. На средней и сложной — ещё коробка для любых 5 вещей. Ошиблись коробкой? Мы подскажем правильную категорию.'],
+      ['Разложите по коробкам', 'Нажмите на предмет, затем на подходящую коробку — или перетащите его мышью. Предметы лежат слоями: сначала уберите верхние. На средней и сложной есть временная коробка для любых 5 вещей: положите туда предмет, а потом переложите в его коробку — нажмите на слот или перетащите. В зачёт идут только вещи в своих коробках. Ошиблись коробкой? Мы подскажем правильную категорию.'],
       ['Зовите Кузю', 'В каждом деле Кузя берёт след до 3 раз: обнюхает комнату и подсветит один предмет. Каждые 4 минуты запас пополняется на один нюх. Когда Кузя устал, он смешно откажет и покажет, сколько ждать.'],
       ['Ищите тайники и следы', 'В каждой комнате мерцает звёздочка с находкой Кузи. А в двадцати делах рыжая Сея и чёрная Фрида из семьи Дьяченко оставили кошачьи следы: по подсказке найдите лапку и получите подарок от создателя игры.'],
       ['Сыграйте за Кузю', 'Когда комната убрана, откроется кнопка «Кузя»: в «Трёх в ряд» соберите улики и наберите нужные очки. Победа даёт +1 нюх Кузе и открывает вопрос по книге.'],
@@ -1587,7 +1636,7 @@
         <h3 class="set-title">Звук и отклик</h3>
         <div class="toggle-list">${rows}</div>
         <h3 class="set-title">Сложность</h3>
-        <p class="settings-lead">Сложность меняет число предметов в комнате (16, 36 или 72), коробку для любых 5 вещей, запас подсказок, строгость звёзд и правила «Три в ряд». Переключать можно в любой момент — комната и партия пересоберутся сразу.</p>
+        <p class="settings-lead">Сложность меняет число предметов в комнате (16, 36 или 72), временную коробку для любых 5 вещей, запас подсказок, строгость звёзд и правила «Три в ряд». Переключать можно в любой момент — комната и партия пересоберутся сразу.</p>
         <div class="diff-list" role="group" aria-label="Уровень сложности">${opts}</div>
         <p class="help-foot" id="diff-now"><b>Сейчас:</b> ${diffCfg().name} · ${diffCfg().tag.toLowerCase()}. Комната: ${diffCfg().items} предметов, «Три в ряд»: ${diffCfg().kz.board}×${diffCfg().kz.board}, ${diffCfg().kz.moves} ходов.</p>
         <div class="help-actions">
@@ -2837,39 +2886,80 @@
     return `<button class="item${placed ? ' is-placed' : ''}" type="button" data-id="${item.id}" data-z="${item.z || 2}" style="--x:${item.x}%;--y:${item.y}%;--r:${item.r || 0}deg;--s:${item.s || 1};--z:${item.z || 2}" aria-label="${item.name}" title="${item.name}" aria-pressed="false" draggable="false"${placed ? ' tabindex="-1" aria-hidden="true"' : ''}>${iconSvg(item.icon)}<span class="item-label${mods}" aria-hidden="true">${item.name}</span></button>`;
   }
 
-  function boxMarkup(cat, room, placedSet, attempt, doneMode) {
+  function finalPlacedCount(attempt) {
+    if (!attempt || !Array.isArray(attempt.placed)) return 0;
+    const assign = attempt.assign || {};
+    return attempt.placed.filter((id) => assign[id] !== 'bonus').length;
+  }
+
+  function boxSlotsData(cat, room, attempt, doneMode) {
     const wild = !!cat.wildcard;
-    const catItems = wild ? [] : room.items.filter((it) => it.cat === cat.id);
-    const total = wild ? (cat.capacity || 5) : catItems.length;
-    let preview = [];
-    let count = 0;
-    let done = false;
-    if (wild) {
-      if (doneMode) {
-        count = total;
-        preview = room.items.slice(0, total);
-      } else {
-        const arr = attempt && Array.isArray(attempt.placed) ? attempt.placed : [];
-        const assign = (attempt && attempt.assign) || {};
-        preview = arr.filter((id) => assign[id] === cat.id).map((id) => room.items.find((it) => it.id === id)).filter(Boolean);
-        count = preview.length;
-      }
-      done = count >= total;
-    } else {
-      count = catItems.filter((it) => placedSet.has(it.id)).length;
-      done = catItems.length > 0 && count === catItems.length;
-      preview = catItems.slice(0, 4);
-    }
-    const slotCount = wild ? total : 4;
     const slots = [];
-    for (let i = 0; i < slotCount; i += 1) {
-      const it = preview[i];
-      const filled = wild ? !!it : !!(it && placedSet.has(it.id));
-      slots.push(`<span class="slot${filled ? ' is-filled' : ''}"${it ? ` data-slot="${it.id}"` : ''}>${filled ? iconSvg(it.icon) : it ? `<span class="slot-ghost">${iconSvg(it.icon)}</span>` : `<span class="slot-ghost slot-ghost-wild">${UI.paw}</span>`}</span>`);
+    if (wild) {
+      const total = cat.capacity || 5;
+      const placed = attempt && Array.isArray(attempt.placed) ? attempt.placed : [];
+      const assign = (attempt && attempt.assign) || {};
+      const ids = doneMode ? [] : placed.filter((id) => assign[id] === 'bonus');
+      const items = ids.slice().reverse().map((id) => room.items.find((it) => it.id === id)).filter(Boolean).slice(0, total);
+      for (let i = 0; i < total; i += 1) {
+        const it = items[i];
+        slots.push(it ? { item: it, filled: true, wild: true } : { filled: false, wild: true });
+      }
+      return { wild: true, count: ids.length, total, done: false, slots };
     }
-    return `<button class="box${done ? ' is-done' : ''}${wild ? ' is-wild' : ''}" type="button" data-cat="${cat.id}" data-capacity="${total}"${wild ? ' data-wild="true"' : ''} style="--c:${cat.color};--soft:${cat.soft}" aria-label="Коробка «${cat.name}»: ${count} из ${total}">
-      <span class="box-head"><span class="box-dot"></span><span class="box-name">${cat.name}</span><span class="box-count">${count}/${total}</span>${svgClass(UI.check, 'box-check')}</span>
-      <span class="box-slots${wild ? ' is-five' : ''}">${slots.join('')}</span>
+    const catItems = room.items.filter((it) => it.cat === cat.id);
+    const total = catItems.length;
+    const placed = attempt && Array.isArray(attempt.placed) ? attempt.placed : [];
+    const assign = (attempt && attempt.assign) || {};
+    const placedIds = doneMode ? catItems.map((it) => it.id) : placed.filter((id) => assign[id] === cat.id);
+    const placedSet = new Set(placedIds);
+    const count = catItems.filter((it) => placedSet.has(it.id)).length;
+    const done = total > 0 && count === total;
+    const shown = [];
+    if (doneMode) {
+      shown.push(...catItems.slice(0, 4));
+    } else {
+      placedIds.slice().reverse().forEach((id) => {
+        if (shown.length >= 4) return;
+        const it = catItems.find((x) => x.id === id);
+        if (it) shown.push(it);
+      });
+    }
+    const ghosts = doneMode ? [] : catItems.filter((it) => !placedSet.has(it.id));
+    for (let i = 0; i < 4; i += 1) {
+      if (shown[i]) slots.push({ item: shown[i], filled: true });
+      else if (!done && ghosts[i - shown.length]) slots.push({ item: ghosts[i - shown.length], filled: false, ghost: true });
+      else slots.push({ filled: false });
+    }
+    return { wild: false, count, total, done, slots };
+  }
+
+  function boxSlotsHTML(state) {
+    return state.slots.map((s) => {
+      if (s.wild) {
+        if (s.filled) {
+          return `<button class="slot is-filled slot-wild" type="button" data-slot="${s.item.id}" data-wild-item="${s.item.id}" aria-pressed="false" aria-label="${s.item.name} в коробке «Любые 5 вещей». Нажмите, чтобы выбрать предмет" title="${s.item.name}">${iconSvg(s.item.icon)}</button>`;
+        }
+        return `<span class="slot slot-empty-wild" aria-hidden="true"><span class="slot-ghost slot-ghost-wild">${UI.paw}</span></span>`;
+      }
+      if (s.filled) return `<span class="slot is-filled" data-slot="${s.item.id}" title="${s.item.name}">${iconSvg(s.item.icon)}</span>`;
+      if (s.ghost) return `<span class="slot slot-ghost-wrap"><span class="slot-ghost">${iconSvg(s.item.icon)}</span></span>`;
+      return '<span class="slot"></span>';
+    }).join('');
+  }
+
+  function boxMarkup(cat, room, placedSet, attempt, doneMode) {
+    const st = boxSlotsData(cat, room, attempt, doneMode);
+    const slots = boxSlotsHTML(st);
+    if (st.wild) {
+      return `<div class="box is-wild" data-cat="${cat.id}" data-capacity="${st.total}" data-wild="true" style="--c:${cat.color};--soft:${cat.soft}" role="group" aria-label="Коробка «${cat.name}»: ${st.count} из ${st.total}">
+      <button class="box-head box-head-btn" type="button" data-wild-head="true"><span class="box-dot"></span><span class="box-name">${cat.name}</span><span class="box-count">${st.count}/${st.total}</span></button>
+      <span class="box-slots is-five">${slots}</span>
+    </div>`;
+    }
+    return `<button class="box${st.done ? ' is-done' : ''}" type="button" data-cat="${cat.id}" data-capacity="${st.total}" style="--c:${cat.color};--soft:${cat.soft}" aria-label="Коробка «${cat.name}»: ${st.count} из ${st.total}">
+      <span class="box-head"><span class="box-dot"></span><span class="box-name">${cat.name}</span><span class="box-count">${st.count}/${st.total}</span>${svgClass(UI.check, 'box-check')}</span>
+      <span class="box-slots">${slots}</span>
     </button>`;
   }
 
@@ -2925,7 +3015,8 @@
     }
     if (!attempt) return isNy(L) ? 'Новое новогоднее дело' : 'Новое дело';
     if (result && (isNy(L) ? result.done : result.deduction.correct)) return 'Переигровка дела';
-    if (attempt.placed.length > 0) return `В работе · ${attempt.placed.length} из ${total}`;
+    const doneCount = finalPlacedCount(attempt);
+    if (doneCount > 0) return `В работе · ${doneCount} из ${total}`;
     return isNy(L) ? 'Новое новогоднее дело' : 'Новое дело';
   }
 
@@ -2943,7 +3034,7 @@
     if (attempt) reconcileAttempt(level, attempt, room);
     const done = mode === 'done';
     const placedSet = new Set(done ? room.items.map((it) => it.id) : (attempt ? attempt.placed : []));
-    const placedCount = placedSet.size;
+    const placedCount = done ? room.items.length : finalPlacedCount(attempt);
     const totalItems = room.items.length;
     const helperRaw = done ? level.cleanHelper : level.helper;
     const helperText = helperRaw.replace(/\b16\b/g, String(totalItems));
@@ -2996,7 +3087,7 @@
               <p class="note-text" id="helper-text">${helperText}</p>
               <div class="note-quote">«${level.note}»</div>
             </div>
-            <div class="boxes" role="group" aria-label="Коробки для предметов">
+            <div class="boxes${room.wildcard ? ' has-wild' : ''}" role="group" aria-label="Коробки для предметов">
               ${room.categories.map((cat) => boxMarkup(cat, room, placedSet, attempt, done)).join('')}
             </div>
             <div class="tray-foot" id="tray-foot">${done ? doneFootHTML(result, level) : activeFootHTML(attempt, level)}</div>
@@ -3033,10 +3124,12 @@
     }
     play = null;
     selectedId = null;
+    selectedWildId = null;
   }
 
   function setupPlay(level) {
     selectedId = null;
+    selectedWildId = null;
     const stage = $('.stage');
     if (!stage) return;
     const bag = bagOf(level);
@@ -3079,7 +3172,7 @@
     }
 
     if (mode === 'active') {
-      if (attempt.placed.length >= room.items.length) { finishRoom(level); return; }
+      if (finalPlacedCount(attempt) >= room.items.length) { finishRoom(level); return; }
       play.sniffTicker = setInterval(updateSniffUI, 1000);
       if (attempt.placed.length === 0 && attempt.errors === 0 && attempt.hints === 0 && !attempt.kuzia) {
         const bonus = BONUS_BY_LEVEL.get(level.id);
@@ -3120,9 +3213,10 @@
     const a = play.attempt;
     const pill = document.getElementById('pill');
     const total = play.room.items.length;
-    if (pill && !pill.classList.contains('is-done')) pill.innerHTML = `Разобрано <b>${a.placed.length}</b> из ${total}`;
+    const doneCount = finalPlacedCount(a);
+    if (pill && !pill.classList.contains('is-done')) pill.innerHTML = `Разобрано <b>${doneCount}</b> из ${total}`;
     const fill = document.getElementById('stage-progress-fill');
-    if (fill) fill.style.transform = `scaleX(${Math.min(1, a.placed.length / Math.max(1, total))})`;
+    if (fill) fill.style.transform = `scaleX(${Math.min(1, doneCount / Math.max(1, total))})`;
   }
 
   function renderTrayFoot() {
@@ -3229,10 +3323,35 @@
   }
 
   function deselect() {
-    if (!selectedId || !play) { selectedId = null; return; }
-    const el = play.itemEls.get(selectedId);
-    if (el) { el.classList.remove('is-selected'); el.setAttribute('aria-pressed', 'false'); }
+    if (!play) { selectedId = null; selectedWildId = null; return; }
+    if (selectedId) {
+      const el = play.itemEls.get(selectedId);
+      if (el) { el.classList.remove('is-selected'); el.setAttribute('aria-pressed', 'false'); }
+    }
+    if (selectedWildId) {
+      const wel = document.querySelector(`[data-wild-item="${selectedWildId}"]`);
+      if (wel) { wel.classList.remove('is-selected'); wel.setAttribute('aria-pressed', 'false'); }
+    }
     selectedId = null;
+    selectedWildId = null;
+  }
+
+  function toggleWildSelection(id) {
+    if (!play || play.mode !== 'active') return;
+    const a = play.attempt;
+    if (!a.placed.includes(id) || !a.assign || a.assign[id] !== 'bonus') return;
+    const item = play.itemById.get(id);
+    if (!item) return;
+    if (selectedWildId === id) { deselect(); return; }
+    deselect();
+    selectedWildId = id;
+    const el = document.querySelector(`[data-wild-item="${id}"]`);
+    if (el) { el.classList.add('is-selected'); el.setAttribute('aria-pressed', 'true'); }
+    sfx.select();
+    const right = play.catById.get(item.cat);
+    const boxName = right ? right.name : '';
+    setHelper(`«${item.name}» лежит в коробке «Любые 5 вещей». Нажмите на коробку «${boxName}» или перетащите предмет — там его место.`);
+    showTip(`<b>${item.name}</b> — из «${boxName}». Нажмите на его коробку или перетащите.`);
   }
 
   function toggleSelection(id) {
@@ -3380,61 +3499,51 @@
   }
 
   function tryPlace(itemId, boxEl, ghost, itemEl) {
-    if (!play || play.mode !== 'active' || !boxEl) {
+    const cleanup = () => {
       if (ghost) ghost.remove();
       if (itemEl) itemEl.classList.remove('is-dragging');
-      return;
-    }
+    };
+    if (!play || play.mode !== 'active' || !boxEl) { cleanup(); return; }
     const item = play.itemById.get(itemId);
-    if (!item || play.attempt.placed.includes(itemId)) {
-      if (ghost) ghost.remove();
-      if (itemEl) itemEl.classList.remove('is-dragging');
-      return;
-    }
+    if (!item) { cleanup(); return; }
     const boxCat = play.catById.get(boxEl.dataset.cat);
-    if (!boxCat) {
-      if (ghost) ghost.remove();
-      if (itemEl) itemEl.classList.remove('is-dragging');
+    if (!boxCat) { cleanup(); return; }
+    const a = play.attempt;
+    const placed = a.placed.includes(itemId);
+    const inWild = placed && a.assign && a.assign[itemId] === 'bonus';
+    if (placed && !inWild) { cleanup(); return; }
+    if (inWild) {
+      if (boxCat.wildcard) { cleanup(); return; }
+      if (boxCat.id === item.cat) correctPlace(item, boxEl, ghost, itemEl);
+      else wrongPlace(item, boxEl, ghost, itemEl);
       return;
     }
     if (boxCat.wildcard) {
-      const a = play.attempt;
       const used = a.placed.filter((id) => a.assign && a.assign[id] === boxCat.id).length;
       const cap = boxCat.capacity || 5;
       if (used >= cap) {
         showTip(`<b>Коробка «${boxCat.name}» уже заполнена.</b> В ней ${cap} предметов — в эту коробку больше положить нельзя.`);
         sfx.error();
-        if (ghost) ghost.remove();
-        if (itemEl) itemEl.classList.remove('is-dragging');
+        cleanup();
         return;
       }
       correctPlace(item, boxEl, ghost, itemEl);
       return;
     }
-    if (boxEl.dataset.cat === item.cat) correctPlace(item, boxEl, ghost, itemEl);
+    if (boxCat.id === item.cat) correctPlace(item, boxEl, ghost, itemEl);
     else wrongPlace(item, boxEl, ghost, itemEl);
   }
 
   function updateBoxUI(boxEl, cat) {
     if (!play || !boxEl || !cat) return { done: false, count: 0, total: 0 };
-    const a = play.attempt;
-    const placed = a.placed || [];
-    let count = 0;
-    let total = 0;
-    if (cat.wildcard) {
-      total = cat.capacity || 5;
-      count = placed.filter((id) => a.assign && a.assign[id] === cat.id).length;
-    } else {
-      const items = play.catItems.get(cat.id) || [];
-      total = items.length;
-      count = items.filter((it) => placed.includes(it.id)).length;
-    }
-    const done = total > 0 && count >= total;
-    boxEl.classList.toggle('is-done', done);
+    const st = boxSlotsData(cat, play.room, play.attempt, false);
+    boxEl.classList.toggle('is-done', !st.wild && st.done);
     const cnt = boxEl.querySelector('.box-count');
-    if (cnt) cnt.textContent = `${count}/${total}`;
-    boxEl.setAttribute('aria-label', `Коробка «${cat.name}»: ${count} из ${total}`);
-    return { done, count, total };
+    if (cnt) cnt.textContent = `${st.count}/${st.total}`;
+    boxEl.setAttribute('aria-label', `Коробка «${cat.name}»: ${st.count} из ${st.total}`);
+    const wrap = boxEl.querySelector('.box-slots');
+    if (wrap) wrap.innerHTML = boxSlotsHTML(st);
+    return st;
   }
 
   function correctPlace(item, boxEl, ghost, itemEl) {
@@ -3442,7 +3551,15 @@
     const a = play.attempt;
     const catId = boxEl.dataset.cat;
     const cat = play.catById.get(catId);
-    const wild = !!(cat && cat.wildcard);
+    const wasWild = a.placed.includes(item.id) && a.assign && a.assign[item.id] === 'bonus';
+    if (wasWild) {
+      a.placed = a.placed.filter((id) => id !== item.id);
+      if (a.assign) delete a.assign[item.id];
+    } else if (a.placed.includes(item.id)) {
+      if (ghost) ghost.remove();
+      if (itemEl) itemEl.classList.remove('is-dragging');
+      return;
+    }
     a.placed.push(item.id);
     if (!a.assign || typeof a.assign !== 'object') a.assign = {};
     a.assign[item.id] = catId;
@@ -3451,27 +3568,26 @@
     play.lastPlaceAt = now;
     save();
 
-    if (selectedId === item.id) deselect();
+    if (selectedId === item.id || selectedWildId === item.id) deselect();
     if (itemEl) {
       itemEl.classList.remove('is-dragging', 'is-selected', 'is-hinted', 'is-sniffed', 'is-wrong', 'is-labeled');
-      itemEl.classList.add('is-placed');
-      itemEl.setAttribute('aria-pressed', 'false');
-      itemEl.setAttribute('aria-hidden', 'true');
-      itemEl.tabIndex = -1;
+      if (itemEl.classList.contains('item')) {
+        itemEl.classList.add('is-placed');
+        itemEl.setAttribute('aria-pressed', 'false');
+        itemEl.setAttribute('aria-hidden', 'true');
+        itemEl.tabIndex = -1;
+      }
     }
 
-    let slot = null;
-    if (wild) {
-      const used = a.placed.filter((id) => a.assign[id] === catId).length;
-      slot = boxEl.querySelectorAll('.slot')[used - 1] || null;
-      if (slot) slot.dataset.slot = item.id;
-    } else {
-      slot = boxEl.querySelector(`.slot[data-slot="${item.id}"]`);
+    const info = updateBoxUI(boxEl, cat);
+    if (wasWild) {
+      const wildEl = document.querySelector('.box.is-wild');
+      const wildCat = play.catById.get('bonus');
+      if (wildEl && wildCat) updateBoxUI(wildEl, wildCat);
     }
+    const slot = boxEl.querySelector('.slot.is-filled');
     if (slot) {
-      slot.classList.remove('is-filled', 'is-pop');
-      slot.innerHTML = iconSvg(item.icon);
-      slot.classList.add('is-filled');
+      slot.classList.remove('is-pop');
       void slot.offsetWidth;
       slot.classList.add('is-pop');
     }
@@ -3484,19 +3600,18 @@
     fxBurstAt(cx, cy, [cat.color, '#ffe2a1', '#fff6e0'], 6 + Math.min(6, play.combo), 26);
     fxFloatText(cx, sr.top + sr.height * 0.2, play.combo >= 2 ? `+1 · ×${play.combo}` : '+1');
 
-    const info = updateBoxUI(boxEl, cat);
     if (info.done) {
       sfx.boxDone();
       const br = boxEl.getBoundingClientRect();
       fxBurstAt(br.left + br.width / 2, br.top + br.height / 2, [cat.color, '#ffe2a1', '#c7974c', '#fff6e0'], 18, 64);
-      if (a.placed.length < play.room.items.length) toast(`Коробка «${cat.name}» заполнена.`, 'good');
+      if (finalPlacedCount(a) < play.room.items.length) toast(`Коробка «${cat.name}» заполнена.`, 'good');
     } else {
       sfx.place(play.combo);
     }
 
     refreshBlocked();
     updatePillUI();
-    if (a.placed.length >= play.room.items.length) finishRoom(level);
+    if (finalPlacedCount(a) >= play.room.items.length) finishRoom(level);
   }
 
   function wrongPlace(item, boxEl, ghost, itemEl) {
@@ -3579,7 +3694,7 @@
     clearTimeout(play.autoTimer);
     clearTimeout(play.labelTimer);
 
-    if (selectedId) deselect();
+    if (selectedId || selectedWildId) deselect();
     play.labeledId = null;
     play.blockers = new Map();
     play.itemEls.forEach((el) => el.classList.remove('is-selected', 'is-hinted', 'is-sniffed', 'is-dragging', 'is-labeled', 'is-covered'));
@@ -3697,6 +3812,17 @@
   function handleBoxClick(boxEl) {
     if (!play || play.mode !== 'active') return;
     if (drag) return;
+    if (selectedWildId) {
+      const item = play.itemById.get(selectedWildId);
+      if (!item) { deselect(); return; }
+      if (boxEl.dataset.cat === 'bonus') {
+        showTip(`«${item.name}» уже в коробке «Любые 5 вещей». Выберите его коробку по категории.`);
+        return;
+      }
+      const slotEl = document.querySelector(`[data-wild-item="${selectedWildId}"]`);
+      tryPlace(selectedWildId, boxEl, null, slotEl);
+      return;
+    }
     if (!selectedId) {
       showTip('Сначала выберите предмет, затем коробку.');
       return;
@@ -4584,6 +4710,23 @@
     if (drag) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (e.button !== undefined && e.button > 0) return;
+    if (play && play.mode === 'active') {
+      const wildSlot = e.target.closest ? e.target.closest('[data-wild-item]') : null;
+      if (wildSlot) {
+        const wid = wildSlot.dataset.wildItem;
+        const wa = play.attempt;
+        if (!wa.placed.includes(wid) || !wa.assign || wa.assign[wid] !== 'bonus') return;
+        if (!play.itemById.has(wid)) return;
+        e.preventDefault();
+        drag = {
+          id: wid, itemEl: wildSlot, isWild: true, pointerId: e.pointerId, pointerType: e.pointerType || 'mouse',
+          startX: e.clientX, startY: e.clientY,
+          active: false, ghost: null, over: null, w: 0, h: 0,
+        };
+        try { wildSlot.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+        return;
+      }
+    }
     const itemEl = e.target.closest ? e.target.closest('.item') : null;
     if (!itemEl || !play || play.mode !== 'active') return;
     const id = itemEl.dataset.id;
@@ -4668,7 +4811,7 @@
     d.itemEl.classList.remove('is-pressed');
     if (!d.active) {
       drag = null;
-      toggleSelection(d.id);
+      if (d.isWild) toggleWildSelection(d.id); else toggleSelection(d.id);
       return;
     }
     const box = boxAt(e.clientX, e.clientY) || d.over;
@@ -4854,6 +4997,11 @@
     }
     const linkEl = e.target.closest ? e.target.closest('a[href^="#"]') : null;
     if (linkEl) sfx.page();
+    const wildSlot = e.target.closest ? e.target.closest('[data-wild-item]') : null;
+    if (wildSlot) {
+      if (e.detail === 0) toggleWildSelection(wildSlot.dataset.wildItem);
+      return;
+    }
     const boxEl = e.target.closest ? e.target.closest('.box') : null;
     if (boxEl) { handleBoxClick(boxEl); return; }
     const itemEl = e.target.closest ? e.target.closest('.item') : null;
@@ -4885,7 +5033,7 @@
       }
       return;
     }
-    if (e.key === 'Escape' && selectedId) { deselect(); }
+    if (e.key === 'Escape' && (selectedId || selectedWildId)) { deselect(); }
   }
 
   function parseRoute() {
