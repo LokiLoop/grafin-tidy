@@ -1002,6 +1002,8 @@
     return LEVELS.find((L) => isUnlocked(L) && !isClosed(L.id)) || null;
   }
 
+  let pendingRatingScope = '';
+
   function startParamRoute() {
     const t = tgApp();
     let raw = '';
@@ -1023,7 +1025,10 @@
       if (level && isUnlocked(level)) return '#kuzia/' + level.id;
     }
     if (raw === 'cases' || raw === 'archive') return '#' + raw;
-    if (raw === 'rating') return '#archive/rating';
+    if (raw === 'rating' || raw === 'rating_week') {
+      pendingRatingScope = raw === 'rating_week' ? 'week' : 'all';
+      return '#archive/rating';
+    }
     if (raw === 'newyear') return '#newyear';
     const ny = /^ny_(\d+)$/.exec(raw);
     if (ny) {
@@ -3033,7 +3038,12 @@
   /* ─────────────── Рейтинг сыщиков (Telegram Serverless + KV) ─────────────── */
 
   let ratingReq = 0;
+  let ratingLast = null;
   let ratingScope = 'all';
+  try {
+    // Кнопка «Недельный рейтинг» из бота открывает игру с ?r=week#archive/rating.
+    if (typeof URLSearchParams === 'function' && new URLSearchParams(location.search).get('r') === 'week') ratingScope = 'week';
+  } catch (err) { /* ignore */ }
 
   function ratingScopeHTML(scope = ratingScope) {
     const btn = (id, label) => `<button class="rating-scope-btn${scope === id ? ' is-active' : ''}" type="button" data-action="rating-scope" data-scope="${id}" aria-pressed="${scope === id}">${label}</button>`;
@@ -3162,10 +3172,14 @@
   }
 
   function shareRating() {
-    const closed = closedCount();
-    const stars = starsTotal();
-    const link = 'https://t.me/Averin_Game_bot?startapp=rating';
-    const text = `В «Граф Аверин · Уютные дела» у меня ${closed} ${pluralWord(closed, 'закрытое дело', 'закрытых дела', 'закрытых дел')} и ${stars} ${pluralWord(stars, 'звезда', 'звезды', 'звёзд')}. Присоединяйтесь к рейтингу сыщиков!`;
+    const weekly = ratingScope === 'week';
+    const weekMe = weekly && ratingLast && ratingLast.scope === 'week' && ratingLast.data ? ratingLast.data.me : null;
+    const closed = weekly && weekMe ? weekMe.closed : closedCount();
+    const stars = weekly && weekMe ? weekMe.stars : starsTotal();
+    const link = 'https://t.me/Averin_Game_bot?startapp=' + (weekly ? 'rating_week' : 'rating');
+    const text = weekly
+      ? `За эту неделю в «Граф Аверин · Уютные дела» у меня ${closed} ${pluralWord(closed, 'закрытое дело', 'закрытых дела', 'закрытых дел')} и ${stars} ${pluralWord(stars, 'звезда', 'звезды', 'звёзд')}. Присоединяйтесь к недельному рейтингу сыщиков!`
+      : `В «Граф Аверин · Уютные дела» у меня ${closed} ${pluralWord(closed, 'закрытое дело', 'закрытых дела', 'закрытых дел')} и ${stars} ${pluralWord(stars, 'звезда', 'звезды', 'звёзд')}. Присоединяйтесь к рейтингу сыщиков!`;
     const url = 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(text);
     const t = tgApp();
     try {
@@ -3212,6 +3226,10 @@
     const panel = board.closest('.archive-panel');
     if (panel && panel.hidden) return;
     if (!isTg() || !tgServerless()) { board.innerHTML = ratingFallbackHTML(); return; }
+    if (pendingRatingScope) {
+      ratingScope = pendingRatingScope === 'week' ? 'week' : 'all';
+      pendingRatingScope = '';
+    }
     const token = ++ratingReq;
     const scope = ratingScope;
     const hasBoard = !!board.querySelector('.rating-list, .rating-empty:not(.is-error)');
@@ -3223,9 +3241,11 @@
     }
     serverCall('leaderboard', scope === 'week' ? { scope: 'week' } : {}, 7000).then((res) => {
       if (token !== ratingReq) return;
+      const ok = !!(res && Array.isArray(res.top));
+      ratingLast = ok ? { scope, data: res } : null;
       const cur = document.querySelector('[data-rating]');
       if (!cur) return;
-      cur.innerHTML = res && Array.isArray(res.top) ? ratingBoardHTML(res, scope) : ratingErrorHTML(scope);
+      cur.innerHTML = ok ? ratingBoardHTML(res, scope) : ratingErrorHTML(scope);
     });
   }
 
@@ -3561,7 +3581,6 @@
     });
     centerActiveArchiveTab();
     currentRoute = { name: 'archive', tab };
-    if (tab === 'rating') loadRating();
     const hash = tab === 'lore' ? '#archive' : `#archive/${tab}`;
     if (location.hash !== hash) history.replaceState(null, '', hash);
     main.scrollTop = 0;
@@ -6130,6 +6149,11 @@
       ensureMusic();
       if (play && play.mode === 'active') updateSniffUI();
       syncTgChrome();
+      // Вернулись в игру на открытом рейтинге — тихо обновляем таблицу, без скелетона.
+      if (currentRoute.name === 'archive' && currentRoute.tab === 'rating' && isTg() && tgServerless()) {
+        const board = document.querySelector('[data-rating]');
+        if (board && !board.querySelector('.rating-skeleton')) loadRating(true);
+      }
     }
   });
   document.addEventListener('fullscreenchange', updateFsButtons);
@@ -6148,7 +6172,7 @@
 
   function startApp() {
     initPerfGuard();
-    if (isTg()) tgInit();
+    if (isTg()) { tgInit(); startParamRoute(); }
     else document.documentElement.classList.toggle('no-fs', !fullscreenAvailable());
     document.body.classList.toggle('sound-on', state.sound);
     if (!location.hash) history.replaceState(null, '', launchHash());

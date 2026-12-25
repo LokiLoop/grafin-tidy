@@ -25,6 +25,10 @@ const TEXT_HELP = [
 const KEYBOARD = {
   inline_keyboard: [[{ text: 'Открыть игру', web_app: { url: APP_URL } }]],
 };
+// web_app-кнопка не принимает startapp, поэтому период передаём параметром ?r=week и якорем вкладки.
+const WEEK_KEYBOARD = {
+  inline_keyboard: [[{ text: 'Открыть недельный рейтинг', web_app: { url: APP_URL + '?r=week#archive/rating' } }]],
+};
 
 function plural(n, one, few, many) {
   const m10 = n % 10;
@@ -77,7 +81,7 @@ export default async function (message) {
       console.error(err);
       body = 'Рейтинг временно недоступен. Попробуйте чуть позже или откройте игру.';
     }
-    await api.sendMessage({ chat_id: chatId, text: body, reply_markup: KEYBOARD, disable_web_page_preview: true });
+    await api.sendMessage({ chat_id: chatId, text: body, reply_markup: scope === 'week' ? WEEK_KEYBOARD : KEYBOARD, disable_web_page_preview: true });
     return;
   }
   const isHelp = text.startsWith('/help');
