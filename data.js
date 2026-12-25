@@ -731,6 +731,9 @@
     },
   ];
 
+  // Сгенерированные дела № 11–300 (levels-extra.js)
+  if (Array.isArray(window.EXTRA_LEVELS) && window.EXTRA_LEVELS.length) LEVELS.push(...window.EXTRA_LEVELS);
+
   // Плоский индекс предметов: id => { ...item, category, levelId }
   LEVELS.forEach((level) => {
     level.items = [];

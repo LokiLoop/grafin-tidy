@@ -144,7 +144,7 @@
 
   /* ─────────────── Облачное сохранение Telegram ─────────────── */
 
-  const TG_CHUNK = 3500;
+  const TG_CHUNK = 3800;
   let tgCloudReady = false;
   let tgCloudBusy = false;
   let tgCloudQueued = false;
@@ -189,7 +189,7 @@
     try {
       t.CloudStorage.getItem('gt_state_n', (err, nVal) => {
         if (err || !nVal) { done(null); return; }
-        const n = Math.max(0, Math.min(20, parseInt(nVal, 10) || 0));
+        const n = Math.max(0, Math.min(128, parseInt(nVal, 10) || 0));
         if (!n) { done(null); return; }
         const keys = Array.from({ length: n }, (_, i) => 'gt_state_' + i);
         t.CloudStorage.getItems(keys, (err2, vals) => {
@@ -667,7 +667,7 @@
           <p class="eyebrow">Уютный детектив по мотивам «Графа Аверина»</p>
           <h1 class="hero-title"><span class="line-1">Граф</span><span class="line-2">Аверин</span></h1>
           <div class="hero-script">Уютные дела</div>
-          <p class="hero-lead">В Петербурге снова неспокойно, а на столе остывает чай. <strong>Десять дел</strong>, <strong>${TOTAL_ITEMS} предметов</strong> и один очень голодный демон Кузя: находите улики, раскладывайте их по коробкам и делайте выводы сыщика.</p>
+          <p class="hero-lead">В Петербурге снова неспокойно, а на столе остывает чай. <strong>${LEVELS.length} дел</strong>, <strong>${TOTAL_ITEMS} предметов</strong> и один очень голодный демон Кузя: находите улики, раскладывайте их по коробкам и делайте выводы сыщика.</p>
           <div class="hero-actions">
             <a class="btn btn-gold" href="${cta.href}">${UI.search} ${cta.label}</a>
             <button class="btn btn-light" type="button" data-action="open-help">${UI.hint} Как играть</button>
@@ -681,7 +681,7 @@
         </div>
         <div class="hero-art" aria-hidden="true">
           <div class="hero-frame"><img class="hero-cover" src="assets/cover.webp" alt="" fetchpriority="high"></div>
-          <div class="hero-badge">10 дел</div>
+          <div class="hero-badge">${LEVELS.length} дел</div>
           <div class="chip-float c1">${iconSvg('magnifier')}</div>
           <div class="chip-float c2">${iconSvg('key')}</div>
           <div class="chip-float c3">${iconSvg('orb')}</div>
@@ -777,7 +777,7 @@
           <div>
             <p class="eyebrow">Папка сыщика</p>
             <h1 class="cases-title">Дела графа Аверина</h1>
-            <p class="cases-lead">Десять историй от Фонтанки до Пустоши. Наведите порядок в комнате, разложите вещи по коробкам, сделайте вывод — и следующее дело само попросится в работу.</p>
+            <p class="cases-lead">${LEVELS.length} историй от Фонтанки до Пустоши. Наведите порядок в комнате, разложите вещи по коробкам, сделайте вывод — и следующее дело само попросится в работу.</p>
           </div>
           <div class="progress-card" aria-label="Прогресс расследования">
             <div class="progress-top"><span>Закрыто дел</span><b>${closed} / ${LEVELS.length}</b></div>
@@ -986,7 +986,6 @@
           </aside>
         </div>
       </div>
-      ${footerHTML(true)}
     </div>`;
   }
 
