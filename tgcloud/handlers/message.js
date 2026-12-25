@@ -1,7 +1,7 @@
 import { api } from 'sdk';
 
 // Адрес Mini App на Telegram Serverless подставляется после первого push.
-const APP_URL = 'https://app0000000000.tgcloud.ai/';
+const APP_URL = 'https://app9071012779.tgcloud.ai/';
 
 const TEXT_START = [
   'Добро пожаловать в «Граф Аверин · Уютные дела»!',
