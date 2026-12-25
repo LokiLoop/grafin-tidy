@@ -41,6 +41,7 @@
     { id: 'vatrushka', name: 'Ватрушка', icon: 'vatrushka', soft: '#f8e8cd', deep: '#b4762d' },
     { id: 'notebook', name: 'Блокнот', icon: 'notebook', soft: '#e1ead9', deep: '#536b4f' },
     { id: 'key', name: 'Ключ', icon: 'key', soft: '#f3e6c4', deep: '#8e6b2c' },
+    { id: 'candle', name: 'Свеча', icon: 'candle', soft: '#fbe6d2', deep: '#a85a2b' },
   ];
   const SAVE_BASE = 'grafin-tidy-v2';
   const TOTAL_ITEMS = LEVELS.reduce((sum, l) => sum + l.items.length, 0);
@@ -82,11 +83,270 @@
     : 'Чёрная кошка семьи Дьяченко · хранит тишину, сны и ночной покой');
 
   const DIFFICULTIES = {
-    easy: { id: 'easy', name: 'Уютная', tag: 'Легко', desc: 'Крупные предметы, 5 подсказок и мягкие звёзды.', item: 1.12, hints: 5, three: 2, two: 5 },
-    normal: { id: 'normal', name: 'Сыщик', tag: 'Средне', desc: 'Классические правила: 3 подсказки и честные звёзды.', item: 1, hints: 3, three: 1, two: 4 },
-    hard: { id: 'hard', name: 'Туман', tag: 'Сложно', desc: 'Мелкие предметы, 2 подсказки и строгие звёзды.', item: 0.88, hints: 2, three: 0, two: 2 },
+    easy: {
+      id: 'easy', name: 'Уютная', tag: 'Легко',
+      desc: '16 предметов в 4 коробках, 5 подсказок. «Три в ряд»: 6×6, 4 фишки, 26 ходов, 2 нюха.',
+      item: 1.12, hints: 5, three: 2, two: 5, items: 16, extraBox: 0,
+      kz: { board: 6, types: 4, moves: 26, targetMul: 0.8, clueDelta: -1, nose: 2 },
+    },
+    normal: {
+      id: 'normal', name: 'Сыщик', tag: 'Средне',
+      desc: '36 предметов, 4 коробки и коробка для 5 вещей, 3 подсказки. «Три в ряд»: 6×6, 5 фишек, 20 ходов.',
+      item: 1, hints: 3, three: 1, two: 4, items: 36, extraBox: 5,
+      kz: { board: 6, types: 5, moves: 20, targetMul: 1, clueDelta: 0, nose: 1 },
+    },
+    hard: {
+      id: 'hard', name: 'Туман', tag: 'Сложно',
+      desc: '72 предмета, 4 коробки и коробка для 5 вещей, 2 подсказки. «Три в ряд»: 7×7, 6 фишек, 18 ходов.',
+      item: 0.88, hints: 2, three: 0, two: 2, items: 72, extraBox: 5,
+      kz: { board: 7, types: 6, moves: 18, targetMul: 1.35, clueDelta: 1, nose: 1 },
+    },
   };
   const diffCfg = () => DIFFICULTIES[state.difficulty] || DIFFICULTIES.normal;
+
+  /* ─────────────── Комнаты по сложности: 16 / 36 / 72 предмета ─────────────── */
+
+  const ROOM_FULL_CACHE = new Map();
+  const ROOM_CACHE = new Map();
+  let ROOM_CAT_POOLS = null;
+  const EXTRA_SUFFIXES = [
+    'из тайника', 'с биркой', 'на память', 'из сундука', 'с ленточкой', 'в футляре',
+    'с гравировкой', 'из чулана', 'с запиской', 'из мастерской', 'с узором',
+    'с секретом', 'из коробочки', 'с инициалами',
+  ];
+
+  function roomRng(seed) {
+    let a = (seed >>> 0) || 1;
+    return function () {
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function roomHash(text) {
+    let h = 2166136261;
+    const str = String(text);
+    for (let i = 0; i < str.length; i += 1) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  function roomShuffle(arr, rng) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(rng() * (i + 1));
+      const t = a[i];
+      a[i] = a[j];
+      a[j] = t;
+    }
+    return a;
+  }
+
+  function roomCategoryPools() {
+    if (ROOM_CAT_POOLS) return ROOM_CAT_POOLS;
+    const map = new Map();
+    const add = (it) => {
+      if (!it || !it.icon || !it.name || !it.cat) return;
+      if (window.ICONS && !window.ICONS[it.icon]) return;
+      if (!map.has(it.cat)) map.set(it.cat, []);
+      const arr = map.get(it.cat);
+      if (!arr.some((x) => x.icon === it.icon && x.name === it.name)) arr.push({ icon: it.icon, name: it.name });
+    };
+    LEVELS.forEach((L) => (L.items || []).forEach(add));
+    NY_LEVELS.forEach((L) => (L.items || []).forEach(add));
+    ROOM_CAT_POOLS = map;
+    return map;
+  }
+
+  function fullRoomItemsFor(level) {
+    if (ROOM_FULL_CACHE.has(level.id)) return ROOM_FULL_CACHE.get(level.id);
+    const pools = roomCategoryPools();
+    const result = [];
+    level.categories.forEach((cat) => {
+      const base = (level.items || []).filter((it) => it.cat === cat.id).map((it) => ({ ...it }));
+      const list = base.slice();
+      const usedNames = new Set(list.map((it) => it.name));
+      const usedIcons = new Set(list.map((it) => it.icon));
+      const rng = roomRng(roomHash(`${level.id}:${cat.id}:pool`));
+      const pool = roomShuffle((pools.get(cat.id) || []).filter((p) => !usedNames.has(p.name)), rng);
+      const addExtra = (icon, name) => {
+        if (list.length >= 18 || usedNames.has(name)) return false;
+        const idx = list.length;
+        list.push({
+          icon, name, cat: cat.id, category: cat, levelId: level.id,
+          id: `${level.id}-${cat.id}-${idx}`, x: 0, y: 0, r: 0, s: 1,
+        });
+        usedNames.add(name);
+        usedIcons.add(icon);
+        return true;
+      };
+      pool.filter((p) => !usedIcons.has(p.icon)).forEach((p) => {
+        if (list.length < 18) addExtra(p.icon, p.name);
+      });
+      pool.forEach((p) => {
+        if (list.length < 18) addExtra(p.icon, p.name);
+      });
+      const seeds = list.slice(0, Math.max(4, base.length)).map((it) => ({ icon: it.icon, name: it.name }));
+      let cycle = 0;
+      while (list.length < 18 && seeds.length) {
+        const seed = seeds[cycle % seeds.length];
+        const suffix = EXTRA_SUFFIXES[(cycle + level.id + cat.id.length) % EXTRA_SUFFIXES.length];
+        let name = `${seed.name} ${suffix}`;
+        let guard = 0;
+        while (usedNames.has(name) && guard < EXTRA_SUFFIXES.length * 3) {
+          guard += 1;
+          name = `${seed.name} ${EXTRA_SUFFIXES[(cycle + guard) % EXTRA_SUFFIXES.length]}`;
+        }
+        if (usedNames.has(name)) name = `${seed.name} · ${list.length + 1}`;
+        addExtra(seed.icon, name);
+        cycle += 1;
+      }
+      result.push(...list);
+    });
+    ROOM_FULL_CACHE.set(level.id, result);
+    return result;
+  }
+
+  function placeRoomItems(level, items, modeId) {
+    const rng = roomRng(roomHash(`${level.id}:${modeId}:place`));
+    const n = items.length;
+    if (modeId === 'easy') {
+      items.forEach((it, i) => {
+        it.x = Number.isFinite(Number(it.x)) ? Number(it.x) : 50;
+        it.y = Number.isFinite(Number(it.y)) ? Number(it.y) : 50;
+        it.r = Number(it.r) || 0;
+        it.s = Number(it.s) || 1;
+        it.z = 2 + i;
+      });
+      return;
+    }
+    const order = roomShuffle(items.map((_, i) => i), rng);
+    const clusterSize = modeId === 'hard' ? 4 : 3;
+    const clusters = Math.ceil(n / clusterSize);
+    const cols = Math.max(1, Math.ceil(Math.sqrt(clusters * 1.35)));
+    const rows = Math.max(1, Math.ceil(clusters / cols));
+    const xPad = 12;
+    const xSpan = 76;
+    const yPad = 20;
+    const ySpan = 67;
+    const cellW = xSpan / cols;
+    const cellH = ySpan / rows;
+    const avoid = [];
+    if (level.secret && Number.isFinite(Number(level.secret.x))) avoid.push([Number(level.secret.x), Number(level.secret.y)]);
+    const bonus = BONUS_BY_LEVEL.get(level.id);
+    if (bonus) avoid.push([bonus.x, bonus.y]);
+    for (let c = 0; c < clusters; c += 1) {
+      const ci = order.slice(c * clusterSize, (c + 1) * clusterSize);
+      const col = c % cols;
+      const row = Math.floor(c / cols);
+      const lastCount = clusters - row * cols;
+      const inRow = row === rows - 1 ? lastCount : cols;
+      const startCol = (cols - inRow) / 2;
+      const cx = xPad + (startCol + col + 0.5) * cellW + (rng() - 0.5) * cellW * 0.14;
+      const cy = yPad + (row + 0.5) * cellH + (rng() - 0.5) * cellH * 0.12;
+      const k = ci.length;
+      ci.forEach((idx, layer) => {
+        const it = items[idx];
+        const ang = layer * 2.35 + c * 0.83 + rng() * 0.7;
+        const radX = k > 1 ? (0.55 + layer * 0.34) * Math.min(cellW * 0.24, 4.4) : 0;
+        const radY = k > 1 ? (0.55 + layer * 0.34) * Math.min(cellH * 0.22, 4.0) : 0;
+        let x = cx + Math.cos(ang) * radX + (rng() - 0.5) * 1.2;
+        let y = cy + Math.sin(ang) * radY + (rng() - 0.5) * 1.2;
+        x = Math.max(9, Math.min(91, x));
+        y = Math.max(17, Math.min(91, y));
+        avoid.forEach(([ax, ay]) => {
+          if (Math.abs(x - ax) < 8 && Math.abs(y - ay) < 10) {
+            x = x < ax ? Math.max(8, ax - 10) : Math.min(92, ax + 10);
+          }
+        });
+        it.x = Math.round(x * 10) / 10;
+        it.y = Math.round(y * 10) / 10;
+        it.r = Math.round(rng() * 42 - 21);
+        it.s = Math.round((0.97 + rng() * 0.08) * 100) / 100;
+        it.z = 2 + layer * clusters + c;
+      });
+    }
+  }
+
+  function roomFor(level, diffId) {
+    let modeId = DIFFICULTIES[diffId] ? diffId : '';
+    if (!modeId) {
+      const cur = (typeof state !== 'undefined' && state && DIFFICULTIES[state.difficulty]) ? state.difficulty : 'normal';
+      modeId = cur;
+    }
+    const key = `${level.id}:${modeId}`;
+    if (ROOM_CACHE.has(key)) return ROOM_CACHE.get(key);
+    const cfg = DIFFICULTIES[modeId];
+    const full = fullRoomItemsFor(level);
+    const catCount = Math.max(1, level.categories.length);
+    const perCat = Math.round(cfg.items / catCount);
+    const items = [];
+    level.categories.forEach((cat) => {
+      const list = full.filter((it) => it.cat === cat.id);
+      items.push(...list.slice(0, perCat).map((it) => ({ ...it })));
+    });
+    placeRoomItems(level, items, modeId);
+    const categories = level.categories.map((c) => ({
+      id: c.id, name: c.name, color: c.color, soft: c.soft,
+    }));
+    if (cfg.extraBox) {
+      categories.push({
+        id: 'bonus', name: 'Любые 5 вещей', color: '#a8772e', soft: '#f5e8cf',
+        wildcard: true, capacity: cfg.extraBox,
+      });
+    }
+    const room = {
+      L: level, difficulty: modeId, items, categories,
+      wildcard: !!cfg.extraBox, itemCount: items.length,
+    };
+    ROOM_CACHE.set(key, room);
+    return room;
+  }
+
+  function reconcileAttempt(level, attempt, room) {
+    if (!attempt) return attempt;
+    if (!attempt.assign || typeof attempt.assign !== 'object') attempt.assign = {};
+    const itemMap = new Map(room.items.map((it) => [it.id, it]));
+    const validCats = new Set(room.categories.map((c) => c.id));
+    const wild = room.categories.find((c) => c.wildcard);
+    const arr = Array.isArray(attempt.placed) ? attempt.placed : [];
+    const placed = [];
+    const assign = {};
+    let bonusCount = 0;
+    arr.forEach((id) => {
+      if (placed.indexOf(id) >= 0) return;
+      const it = itemMap.get(id);
+      if (!it) return;
+      placed.push(id);
+      let cat = attempt.assign[id];
+      if (cat === 'bonus') {
+        if (!wild || bonusCount >= (wild.capacity || 5)) cat = it.cat;
+        else bonusCount += 1;
+      } else if (cat !== it.cat) {
+        cat = it.cat;
+      }
+      if (!validCats.has(cat)) cat = it.cat;
+      assign[id] = cat;
+    });
+    attempt.placed = placed;
+    attempt.assign = assign;
+    return attempt;
+  }
+
+  function cleanAttempt(level, a) {
+    const tmp = {
+      placed: Array.isArray(a.placed) ? a.placed : [],
+      assign: a.assign && typeof a.assign === 'object' ? { ...a.assign } : {},
+      errors: Math.max(0, Math.floor(Number(a.errors)) || 0),
+      hints: Math.max(0, Math.min(5, Math.floor(Number(a.hints)) || 0)),
+      kuzia: a.kuzia ? 1 : 0,
+    };
+    return reconcileAttempt(level, tmp, roomFor(level, 'hard'));
+  }
 
   const SNIFF_MAX = 3;
   const SNIFF_REGEN = 4 * 60 * 1000;
@@ -199,6 +459,14 @@
     return n + ' ' + word;
   }
 
+  function pluralWord(n, one, few, many) {
+    const a = Math.abs(n) % 100, b = a % 10;
+    if (a > 10 && a < 20) return many;
+    if (b === 1) return one;
+    if (b >= 2 && b <= 4) return few;
+    return many;
+  }
+
   function bookStory(id) {
     const s = BOOK_STORIES[id - 1];
     if (!s) return null;
@@ -242,7 +510,7 @@
     return { sound: true, vibration: true, results: {}, secrets: {}, bonuses: {}, sniff: {}, kuzia: {}, newyear: {}, ny: freshNyBag(), difficulty: 'normal', attempts: {}, ts: 0, uid: '' };
   }
   function freshAttempt() {
-    return { placed: [], errors: 0, hints: 0, kuzia: 0 };
+    return { placed: [], assign: {}, errors: 0, hints: 0, kuzia: 0 };
   }
 
   function sanitizeNyBag(d) {
@@ -271,16 +539,7 @@
         }
       }
       const a = d.attempts && d.attempts[L.id];
-      if (a && typeof a === 'object') {
-        const valid = new Set(L.items.map((it) => it.id));
-        const placed = Array.isArray(a.placed) ? [...new Set(a.placed.filter((id) => valid.has(id)))] : [];
-        base.attempts[L.id] = {
-          placed,
-          errors: Math.max(0, Math.floor(Number(a.errors)) || 0),
-          hints: Math.max(0, Math.min(5, Math.floor(Number(a.hints)) || 0)),
-          kuzia: a.kuzia ? 1 : 0,
-        };
-      }
+      if (a && typeof a === 'object') base.attempts[L.id] = cleanAttempt(L, a);
       const k = d.kuzia && d.kuzia[L.id];
       if (k && typeof k === 'object') {
         const wins = Math.max(0, Math.min(9999, Math.floor(Number(k.wins)) || 0));
@@ -345,15 +604,8 @@
       if (d.attempts && typeof d.attempts === 'object') {
         LEVELS.forEach((L) => {
           const a = d.attempts[L.id];
-          if (!a) return;
-          const valid = new Set(L.items.map((it) => it.id));
-          const placed = Array.isArray(a.placed) ? [...new Set(a.placed.filter((id) => valid.has(id)))] : [];
-          base.attempts[L.id] = {
-            placed,
-            errors: Math.max(0, Math.floor(Number(a.errors)) || 0),
-            hints: Math.max(0, Math.min(5, Math.floor(Number(a.hints)) || 0)),
-            kuzia: a.kuzia ? 1 : 0,
-          };
+          if (!a || typeof a !== 'object') return;
+          base.attempts[L.id] = cleanAttempt(L, a);
         });
       }
       if (d.kuzia && typeof d.kuzia === 'object') {
@@ -1272,14 +1524,14 @@
 
   function openHelp() {
     const steps = [
-      ['Найдите предметы', 'В комнате спрятаны 16 вещей: они перемешаны с мебелью, книгами и чашками. Присматривайтесь к столам, полкам и тёмным углам.'],
-      ['Разложите по коробкам', 'Нажмите на предмет, затем на подходящую коробку — или перетащите его мышью. Ошиблись коробкой? Мы подскажем правильную категорию.'],
+      ['Найдите предметы', 'В комнате спрятано 16, 36 или 72 предмета — в зависимости от сложности. Они перемешаны с мебелью, книгами и чашками. Присматривайтесь к столам, полкам и тёмным углам.'],
+      ['Разложите по коробкам', 'Нажмите на предмет, затем на подходящую коробку — или перетащите его мышью. Предметы лежат слоями: сначала уберите верхние. На средней и сложной — ещё коробка для любых 5 вещей. Ошиблись коробкой? Мы подскажем правильную категорию.'],
       ['Зовите Кузю', 'В каждом деле Кузя берёт след до 3 раз: обнюхает комнату и подсветит один предмет. Каждые 4 минуты запас пополняется на один нюх. Когда Кузя устал, он смешно откажет и покажет, сколько ждать.'],
       ['Ищите тайники и следы', 'В каждой комнате мерцает звёздочка с находкой Кузи. А в двадцати делах рыжая Сея и чёрная Фрида из семьи Дьяченко оставили кошачьи следы: по подсказке найдите лапку и получите подарок от создателя игры.'],
       ['Сыграйте за Кузю', 'Когда комната убрана, откроется кнопка «Кузя»: в «Трёх в ряд» соберите улики и наберите нужные очки. Победа даёт +1 нюх Кузе и открывает вопрос по книге.'],
       ['Ответьте по книге', 'После победы Кузи прочитайте рассказ и выберите верный вариант. Верный ответ закрывает дело и открывает следующий рассказ и следующее дело; неверные варианты можно отбрасывать без ограничений.'],
       ['Собирайте звёзды', 'Число подсказок и строгость звёзд зависят от сложности в настройках. Лучший результат сохраняется при переигровке.'],
-      ['Новогодняя игра', 'На главной есть отдельная «Новогодняя игра»: 30 зимних дел. В каждом — поиск 16 вещей по четырём коробкам, «Три в ряд» за Кузю и «Мемори Сеи и Фриды»: 12 карточек и 6 пар. Пройдите все три этапа, чтобы открыть следующее дело.'],
+      ['Новогодняя игра', 'На главной есть отдельная «Новогодняя игра»: 30 зимних дел. В каждом — поиск предметов (16, 36 или 72 по сложности) по коробкам, «Три в ряд» за Кузю и «Мемори Сеи и Фриды»: 12 карточек и 6 пар. Пройдите все три этапа, чтобы открыть следующее дело.'],
     ];
     const html = `
       <div class="modal-head">
@@ -1335,9 +1587,9 @@
         <h3 class="set-title">Звук и отклик</h3>
         <div class="toggle-list">${rows}</div>
         <h3 class="set-title">Сложность</h3>
-        <p class="settings-lead">Сложность меняет размер предметов, запас подсказок и строгость звёзд. Её можно сменить в любой момент — новые правила применятся сразу.</p>
+        <p class="settings-lead">Сложность меняет число предметов в комнате (16, 36 или 72), коробку для любых 5 вещей, запас подсказок, строгость звёзд и правила «Три в ряд». Переключать можно в любой момент — комната и партия пересоберутся сразу.</p>
         <div class="diff-list" role="group" aria-label="Уровень сложности">${opts}</div>
-        <p class="help-foot" id="diff-now"><b>Сейчас:</b> ${diffCfg().name} · ${diffCfg().tag.toLowerCase()}. Кузя в любом режиме берёт след до 3 раз за дело, каждые 4 минуты запас пополняется на один нюх.</p>
+        <p class="help-foot" id="diff-now"><b>Сейчас:</b> ${diffCfg().name} · ${diffCfg().tag.toLowerCase()}. Комната: ${diffCfg().items} предметов, «Три в ряд»: ${diffCfg().kz.board}×${diffCfg().kz.board}, ${diffCfg().kz.moves} ходов.</p>
         <div class="help-actions">
           <button class="btn btn-primary" type="button" data-action="close-modal" data-autofocus>Готово</button>
         </div>
@@ -1350,20 +1602,21 @@
 
   function setDifficulty(id) {
     if (!DIFFICULTIES[id] || state.difficulty === id) return;
+    const hadSettings = !!(modal && modal.dialog && modal.dialog.classList.contains('is-settings'));
+    const r = currentRoute || {};
+    const dynamicPage = r.name === 'play' || r.name === 'kuzia'
+      || (r.name === 'newyear' && (r.stage === 'room' || r.stage === 'kuzia'));
     state.difficulty = id;
     save();
     sfx.select();
-    $$('.diff-opt').forEach((b) => {
-      const on = b.dataset.diff === id;
-      b.classList.toggle('is-active', on);
-      b.setAttribute('aria-pressed', String(on));
-      const rad = b.querySelector('.diff-radio');
-      if (rad) rad.innerHTML = on ? UI.check : '';
-    });
+    if (hadSettings || dynamicPage) {
+      render();
+      if (dynamicPage) save();
+      if (hadSettings) openSettings();
+    }
     const now = document.getElementById('diff-now');
-    if (now) now.innerHTML = `<b>Сейчас:</b> ${diffCfg().name} · ${diffCfg().tag.toLowerCase()}. Кузя в любом режиме берёт след до 3 раз за дело, каждые 4 минуты запас пополняется на один нюх.`;
+    if (now) now.innerHTML = `<b>Сейчас:</b> ${diffCfg().name} · ${diffCfg().tag.toLowerCase()}. Комната: ${diffCfg().items} предметов, «Три в ряд»: ${diffCfg().kz.board}×${diffCfg().kz.board}, ${diffCfg().kz.moves} ходов.`;
     toast(`Сложность: ${diffCfg().name}`, 'good');
-    if (play && play.stage) { sizeStage(play.stage); renderTrayFoot(); }
   }
 
   function openConfirmReset() {
@@ -1690,7 +1943,7 @@
   function homeHTML() {
     const cta = homeCta();
     const features = [
-      { ico: UI.search, title: 'Поиск и коробки', text: '16 вещей в комнате — по четырём коробкам.' },
+      { ico: UI.search, title: 'Поиск и коробки', text: '16, 36 или 72 предмета — по коробкам.' },
       { ico: UI.paw, title: 'Кузя-помощник', text: 'Обнюхает комнату и подсветит предмет.' },
       { ico: UI.scales, title: 'Вопрос по книге', text: 'Ответьте по рассказу и закройте дело.' },
       { ico: UI.sparkle, title: 'Новогодняя игра', text: '30 зимних дел: поиск, «Три в ряд» и мемори Сеи и Фриды.', href: '#newyear' },
@@ -2061,7 +2314,7 @@
         <div class="ny-head ny-hub-head">
           <p class="eyebrow" style="color:#8a6432">Зимняя игра · 30 дел</p>
           <h1 class="ny-title">Новогодняя игра</h1>
-          <p class="ny-lead">Каждое зимнее дело — три этапа, как в основной игре: найдите 16 вещей и разложите по четырём коробкам, сыграйте в «Три в ряд» за Кузю, а потом соберите пары в «Мемори Сеи и Фриды». Пройдите все три этапа, чтобы открыть следующее дело.</p>
+          <p class="ny-lead">Каждое зимнее дело — три этапа, как в основной игре: найдите предметы (16, 36 или 72 по сложности) и разложите по коробкам, сыграйте в «Три в ряд» за Кузю, а потом соберите пары в «Мемори Сеи и Фриды». Пройдите все три этапа, чтобы открыть следующее дело.</p>
           <div class="ny-head-row">
             <a class="btn btn-primary" href="${ctaHref}">${UI.sparkle} ${ctaLabel} ${UI.arrowRight}</a>
             <span class="ny-progress">${done} из ${total} дел закрыто</span>
@@ -2580,19 +2833,43 @@
   /* ─────────────── Разметка: игровой экран ─────────────── */
 
   function itemMarkup(item, placed) {
-    return `<button class="item${placed ? ' is-placed' : ''}" type="button" data-id="${item.id}" style="--x:${item.x}%;--y:${item.y}%;--r:${item.r || 0}deg;--s:${item.s || 1}" aria-label="${item.name}" title="${item.name}" aria-pressed="false" draggable="false"${placed ? ' tabindex="-1" aria-hidden="true"' : ''}>${iconSvg(item.icon)}</button>`;
+    const mods = (Number(item.y) < 25 ? ' is-label-below' : '') + (Number(item.x) < 16 ? ' is-label-left' : Number(item.x) > 84 ? ' is-label-right' : '');
+    return `<button class="item${placed ? ' is-placed' : ''}" type="button" data-id="${item.id}" data-z="${item.z || 2}" style="--x:${item.x}%;--y:${item.y}%;--r:${item.r || 0}deg;--s:${item.s || 1};--z:${item.z || 2}" aria-label="${item.name}" title="${item.name}" aria-pressed="false" draggable="false"${placed ? ' tabindex="-1" aria-hidden="true"' : ''}>${iconSvg(item.icon)}<span class="item-label${mods}" aria-hidden="true">${item.name}</span></button>`;
   }
 
-  function boxMarkup(cat, level, placedSet) {
-    const items = level.items.filter((it) => it.cat === cat.id);
-    const done = items.every((it) => placedSet.has(it.id));
-    const count = items.filter((it) => placedSet.has(it.id)).length;
-    return `<button class="box${done ? ' is-done' : ''}" type="button" data-cat="${cat.id}" style="--c:${cat.color};--soft:${cat.soft}" aria-label="Коробка «${cat.name}»: ${count} из ${items.length}">
-      <span class="box-head"><span class="box-dot"></span><span class="box-name">${cat.name}</span>${svgClass(UI.check, 'box-check')}</span>
-      <span class="box-slots">${items.map((it) => {
-        const filled = placedSet.has(it.id);
-        return `<span class="slot${filled ? ' is-filled' : ''}" data-slot="${it.id}">${filled ? iconSvg(it.icon) : `<span class="slot-ghost">${iconSvg(it.icon)}</span>`}</span>`;
-      }).join('')}</span>
+  function boxMarkup(cat, room, placedSet, attempt, doneMode) {
+    const wild = !!cat.wildcard;
+    const catItems = wild ? [] : room.items.filter((it) => it.cat === cat.id);
+    const total = wild ? (cat.capacity || 5) : catItems.length;
+    let preview = [];
+    let count = 0;
+    let done = false;
+    if (wild) {
+      if (doneMode) {
+        count = total;
+        preview = room.items.slice(0, total);
+      } else {
+        const arr = attempt && Array.isArray(attempt.placed) ? attempt.placed : [];
+        const assign = (attempt && attempt.assign) || {};
+        preview = arr.filter((id) => assign[id] === cat.id).map((id) => room.items.find((it) => it.id === id)).filter(Boolean);
+        count = preview.length;
+      }
+      done = count >= total;
+    } else {
+      count = catItems.filter((it) => placedSet.has(it.id)).length;
+      done = catItems.length > 0 && count === catItems.length;
+      preview = catItems.slice(0, 4);
+    }
+    const slotCount = wild ? total : 4;
+    const slots = [];
+    for (let i = 0; i < slotCount; i += 1) {
+      const it = preview[i];
+      const filled = wild ? !!it : !!(it && placedSet.has(it.id));
+      slots.push(`<span class="slot${filled ? ' is-filled' : ''}"${it ? ` data-slot="${it.id}"` : ''}>${filled ? iconSvg(it.icon) : it ? `<span class="slot-ghost">${iconSvg(it.icon)}</span>` : `<span class="slot-ghost slot-ghost-wild">${UI.paw}</span>`}</span>`);
+    }
+    return `<button class="box${done ? ' is-done' : ''}${wild ? ' is-wild' : ''}" type="button" data-cat="${cat.id}" data-capacity="${total}"${wild ? ' data-wild="true"' : ''} style="--c:${cat.color};--soft:${cat.soft}" aria-label="Коробка «${cat.name}»: ${count} из ${total}">
+      <span class="box-head"><span class="box-dot"></span><span class="box-name">${cat.name}</span><span class="box-count">${count}/${total}</span>${svgClass(UI.check, 'box-check')}</span>
+      <span class="box-slots${wild ? ' is-five' : ''}">${slots.join('')}</span>
     </button>`;
   }
 
@@ -2635,6 +2912,7 @@
   }
 
   function playNote(L, mode, attempt, result) {
+    const total = roomFor(L).items.length;
     if (mode === 'done') {
       if (isNy(L)) {
         if (result && result.done) return `Новогоднее дело закрыто · ${result.stars || 1} из 3`;
@@ -2647,7 +2925,7 @@
     }
     if (!attempt) return isNy(L) ? 'Новое новогоднее дело' : 'Новое дело';
     if (result && (isNy(L) ? result.done : result.deduction.correct)) return 'Переигровка дела';
-    if (attempt.placed.length > 0) return `В работе · ${attempt.placed.length} из ${L.items.length}`;
+    if (attempt.placed.length > 0) return `В работе · ${attempt.placed.length} из ${total}`;
     return isNy(L) ? 'Новое новогоднее дело' : 'Новое дело';
   }
 
@@ -2660,10 +2938,15 @@
 
   function playHTML(level, mode, attempt, result) {
     const ny = isNy(level);
-    const room = ROOMS[level.room] || { bg: '', clutter: '', tidy: '' };
+    const roomArt = ROOMS[level.room] || { bg: '', clutter: '', tidy: '' };
+    const room = roomFor(level);
+    if (attempt) reconcileAttempt(level, attempt, room);
     const done = mode === 'done';
-    const placedSet = new Set(done ? level.items.map((it) => it.id) : attempt.placed);
+    const placedSet = new Set(done ? room.items.map((it) => it.id) : (attempt ? attempt.placed : []));
     const placedCount = placedSet.size;
+    const totalItems = room.items.length;
+    const helperRaw = done ? level.cleanHelper : level.helper;
+    const helperText = helperRaw.replace(/\b16\b/g, String(totalItems));
     const bag = bagOf(level);
     const secretFound = !!bag.secrets[level.id];
     const bonus = ny ? null : (BONUS_BY_LEVEL.get(level.id) || null);
@@ -2677,7 +2960,7 @@
 
     const toolbar = done
       ? `<div class="pill is-done" id="pill">${UI.check} Комната убрана</div>`
-      : `<div class="pill" id="pill">Разобрано <b>${placedCount}</b> из ${level.items.length}</div>`;
+      : `<div class="pill" id="pill">Разобрано <b>${placedCount}</b> из ${totalItems}</div>`;
 
     return `<div class="page page-play${ny ? ' page-nyplay' : ''}">
       ${ambientHTML('play')}
@@ -2693,15 +2976,15 @@
         </div>
         <div class="play-grid">
           <div class="stage-col">
-            <div class="stage${done ? ' is-clean' : ''}" data-id="${level.id}">
-              <div class="room-layer room-bg">${room.bg}</div>
-              <div class="room-layer room-clutter">${room.clutter}</div>
-              <div class="room-layer room-tidy">${room.tidy}</div>
+            <div class="stage${done ? ' is-clean' : ''}" data-id="${level.id}" data-diff="${room.difficulty}" data-count="${totalItems}">
+              <div class="room-layer room-bg">${roomArt.bg}</div>
+              <div class="room-layer room-clutter">${roomArt.clutter}</div>
+              <div class="room-layer room-tidy">${roomArt.tidy}</div>
               <div class="room-fx" aria-hidden="true"><span class="room-glow"></span><span class="room-beam rb1"></span><span class="room-beam rb2"></span><span class="room-fog rf1"></span><span class="room-fog rf2"></span>${MOTES.map(([x, y, d, du], i) => `<span class="mote${i % 3 === 0 ? ' is-big' : ''}" style="left:${x}%;top:${y}%;--d:-${d}s;--du:${du}s"></span>`).join('')}</div>
-              <div class="items-layer">${level.items.map((it) => itemMarkup(it, placedSet.has(it.id))).join('')}</div>
+              <div class="items-layer">${room.items.map((it) => itemMarkup(it, placedSet.has(it.id))).join('')}</div>
               <button class="secret${secretFound ? ' is-found' : ''}" type="button" data-action="secret" style="--x:${level.secret.x}%;--y:${level.secret.y}%" aria-label="${secretFound ? 'Тайник Кузи уже найден' : 'Тайник Кузи: мерцающая звёздочка'}"${secretFound ? ' disabled tabindex="-1"' : ''}>${UI.sparkle}</button>
               ${bonus ? `<button class="cat-bonus is-${bonus.cat}${bonusFound ? ' is-found' : ''}" type="button" data-action="bonus" style="--x:${bonus.x}%;--y:${bonus.y}%" aria-label="${bonusFound ? `Подарок от ${catName(bonus.cat)} уже найден: ${bonus.gift}` : `Кошачий след: ${bonus.hint}`}" title="${bonusFound ? 'Открыть подарок и историю' : bonus.hint}">${UI.paw}</button>` : ''}
-              <div class="stage-progress" aria-hidden="true"><i id="stage-progress-fill" style="transform:scaleX(${done ? 1 : placedCount / level.items.length})"></i></div>
+              <div class="stage-progress" aria-hidden="true"><i id="stage-progress-fill" style="transform:scaleX(${done ? 1 : placedCount / totalItems})"></i></div>
               <div class="stage-toolbar">${toolbar}</div>
               <div class="combo-pop" id="combo-pop" aria-hidden="true"></div>
               <div class="stage-tip" id="stage-tip" role="status" aria-live="polite">${svgClass(CAT_AVATAR, 'tip-ico')}<span id="tip-text"></span></div>
@@ -2710,11 +2993,11 @@
           <aside class="tray-col" aria-label="Коробки и заметка сыщика">
             <div class="case-note">
               <div class="note-label">${UI.search}<span>Заметка сыщика</span></div>
-              <p class="note-text" id="helper-text">${done ? level.cleanHelper : level.helper}</p>
+              <p class="note-text" id="helper-text">${helperText}</p>
               <div class="note-quote">«${level.note}»</div>
             </div>
             <div class="boxes" role="group" aria-label="Коробки для предметов">
-              ${level.categories.map((cat) => boxMarkup(cat, level, placedSet)).join('')}
+              ${room.categories.map((cat) => boxMarkup(cat, room, placedSet, attempt, done)).join('')}
             </div>
             <div class="tray-foot" id="tray-foot">${done ? doneFootHTML(result, level) : activeFootHTML(attempt, level)}</div>
           </aside>
@@ -2732,6 +3015,7 @@
     const factor = w < 560 ? 0.112 : 0.072;
     const iw = Math.max(w < 560 ? 30 : 42, Math.min(w * factor, h * 0.145)) * diffCfg().item;
     stage.style.setProperty('--iw', iw.toFixed(1) + 'px');
+    if (play && play.stage === stage) refreshBlocked();
   }
 
   function cleanupPlay() {
@@ -2742,7 +3026,7 @@
       drag = null;
     }
     if (play) {
-      ['hintTimer', 'sniffTimer', 'tipTimer', 'completionTimer', 'firstTipTimer', 'autoTimer', 'comboTimer'].forEach((k) => clearTimeout(play[k]));
+      ['hintTimer', 'sniffTimer', 'tipTimer', 'completionTimer', 'firstTipTimer', 'autoTimer', 'comboTimer', 'labelTimer'].forEach((k) => clearTimeout(play[k]));
       if (play.sniffTicker) clearInterval(play.sniffTicker);
       if (play.ro) { try { play.ro.disconnect(); } catch (err) { /* ignore */ } }
       if (play.onResize) window.removeEventListener('resize', play.onResize);
@@ -2758,27 +3042,27 @@
     const bag = bagOf(level);
     if (level && !bag.attempts[level.id] && !bag.results[level.id]) sfx.start();
 
+    const room = roomFor(level);
     let attempt = bag.attempts[level.id] || null;
     let result = bag.results[level.id] || null;
-    if (attempt) {
-      const valid = new Set(level.items.map((it) => it.id));
-      attempt.placed = (Array.isArray(attempt.placed) ? attempt.placed : []).filter((id, i, arr) => valid.has(id) && arr.indexOf(id) === i);
-    }
+    if (attempt) reconcileAttempt(level, attempt, room);
     const mode = attempt ? 'active' : 'done';
     const itemEls = new Map();
     $$('.item', stage).forEach((el) => itemEls.set(el.dataset.id, el));
 
     play = {
       L: level,
+      room,
       stage,
       mode,
       attempt,
       result,
       itemEls,
-      itemById: new Map(level.items.map((it) => [it.id, it])),
-      catById: new Map(level.categories.map((c) => [c.id, c])),
-      catItems: new Map(level.categories.map((c) => [c.id, level.items.filter((it) => it.cat === c.id)])),
-      hintTimer: 0, sniffTimer: 0, tipTimer: 0, completionTimer: 0, firstTipTimer: 0, autoTimer: 0, comboTimer: 0, sniffTicker: 0,
+      itemById: new Map(room.items.map((it) => [it.id, it])),
+      catById: new Map(room.categories.map((c) => [c.id, c])),
+      catItems: new Map(room.categories.map((c) => [c.id, room.items.filter((it) => it.cat === c.id)])),
+      blockers: new Map(), labeledId: null,
+      hintTimer: 0, sniffTimer: 0, tipTimer: 0, completionTimer: 0, firstTipTimer: 0, autoTimer: 0, comboTimer: 0, sniffTicker: 0, labelTimer: 0,
       combo: 0, lastPlaceAt: 0,
       ro: null,
       onResize: null,
@@ -2795,7 +3079,7 @@
     }
 
     if (mode === 'active') {
-      if (attempt.placed.length >= level.items.length) { finishRoom(level); return; }
+      if (attempt.placed.length >= room.items.length) { finishRoom(level); return; }
       play.sniffTicker = setInterval(updateSniffUI, 1000);
       if (attempt.placed.length === 0 && attempt.errors === 0 && attempt.hints === 0 && !attempt.kuzia) {
         const bonus = BONUS_BY_LEVEL.get(level.id);
@@ -2835,9 +3119,10 @@
     if (!play || play.mode !== 'active') return;
     const a = play.attempt;
     const pill = document.getElementById('pill');
-    if (pill && !pill.classList.contains('is-done')) pill.innerHTML = `Разобрано <b>${a.placed.length}</b> из ${play.L.items.length}`;
+    const total = play.room.items.length;
+    if (pill && !pill.classList.contains('is-done')) pill.innerHTML = `Разобрано <b>${a.placed.length}</b> из ${total}`;
     const fill = document.getElementById('stage-progress-fill');
-    if (fill) fill.style.transform = `scaleX(${Math.min(1, a.placed.length / Math.max(1, play.L.items.length))})`;
+    if (fill) fill.style.transform = `scaleX(${Math.min(1, a.placed.length / Math.max(1, total))})`;
   }
 
   function renderTrayFoot() {
@@ -2868,6 +3153,81 @@
     if (btn.getAttribute('aria-label') !== aria) btn.setAttribute('aria-label', aria);
   }
 
+  function refreshBlocked() {
+    if (!play || play.mode !== 'active') return;
+    const stage = play.stage;
+    const stageW = stage.clientWidth || 1;
+    const stageH = stage.clientHeight || 1;
+    const iw = parseFloat(stage.style.getPropertyValue('--iw')) || 48;
+    const live = [];
+    play.itemEls.forEach((el, id) => {
+      if (el.classList.contains('is-placed')) return;
+      const it = play.itemById.get(id);
+      if (!it) return;
+      const w = iw * (Number(it.s) || 1) * 1.24;
+      const cx = stageW * (Number(it.x) || 0) / 100;
+      const cy = stageH * (Number(it.y) || 0) / 100;
+      live.push({ id, z: Number(it.z) || 0, l: cx - w / 2, r: cx + w / 2, t: cy - w / 2, b: cy + w / 2, area: w * w });
+    });
+    const blockers = new Map();
+    live.forEach((a) => {
+      const under = [];
+      live.forEach((b) => {
+        if (a === b || b.z <= a.z) return;
+        const ox = Math.min(a.r, b.r) - Math.max(a.l, b.l);
+        const oy = Math.min(a.b, b.b) - Math.max(a.t, b.t);
+        if (ox <= 0 || oy <= 0) return;
+        if (ox * oy >= Math.min(a.area, b.area) * 0.14) under.push(b.id);
+      });
+      if (under.length) blockers.set(a.id, under);
+    });
+    play.blockers = blockers;
+    live.forEach((a) => {
+      const el = play.itemEls.get(a.id);
+      if (!el) return;
+      const under = blockers.get(a.id);
+      const covered = !!(under && under.length);
+      el.classList.toggle('is-covered', covered);
+      if (covered) {
+        el.setAttribute('aria-disabled', 'true');
+        el.dataset.blockedBy = under.join(',');
+      } else {
+        el.removeAttribute('aria-disabled');
+        delete el.dataset.blockedBy;
+      }
+    });
+  }
+
+  function showItemLabel(id) {
+    if (!play) return;
+    const el = play.itemEls.get(id);
+    if (!el || !play.itemById.has(id)) return;
+    if (play.labeledId && play.labeledId !== id) {
+      const prev = play.itemEls.get(play.labeledId);
+      if (prev) prev.classList.remove('is-labeled');
+    }
+    el.classList.add('is-labeled');
+    play.labeledId = id;
+    clearTimeout(play.labelTimer);
+    play.labelTimer = setTimeout(() => {
+      if (!play) return;
+      if (el.isConnected) el.classList.remove('is-labeled');
+      if (play.labeledId === id) play.labeledId = null;
+    }, 1700);
+  }
+
+  function blockedTip(el) {
+    if (!play || !el) return;
+    const id = el.dataset.id;
+    const under = (play.blockers && play.blockers.get(id)) || [];
+    if (!under.length) return;
+    const top = under.map((bid) => play.itemById.get(bid)).filter(Boolean).sort((a, b) => (Number(b.z) || 0) - (Number(a.z) || 0))[0];
+    const item = play.itemById.get(id);
+    if (!item || !top) return;
+    const extra = under.length > 1 ? ` и ещё ${under.length - 1} ${pluralWord(under.length - 1, 'предмет', 'предмета', 'предметов')}` : '';
+    showTip(`<b>${item.name}</b> лежит под «${top.name}»${extra}. Сначала уберите верхний предмет.`);
+  }
+
   function deselect() {
     if (!selectedId || !play) { selectedId = null; return; }
     const el = play.itemEls.get(selectedId);
@@ -2879,6 +3239,13 @@
     if (!play || play.mode !== 'active') return;
     const el = play.itemEls.get(id);
     if (!el || el.classList.contains('is-placed')) return;
+    showItemLabel(id);
+    const under = play.blockers && play.blockers.get(id);
+    if (under && under.length) {
+      if (selectedId) deselect();
+      blockedTip(el);
+      return;
+    }
     if (selectedId === id) { deselect(); return; }
     deselect();
     selectedId = id;
@@ -2890,6 +3257,13 @@
   function unplacedEls() {
     if (!play) return [];
     return Array.from(play.itemEls.values()).filter((el) => !el.classList.contains('is-placed'));
+  }
+
+  function accessibleUnplacedEls() {
+    const all = unplacedEls();
+    if (!play) return all;
+    const top = all.filter((el) => !((play.blockers && play.blockers.get(el.dataset.id)) || []).length);
+    return top.length ? top : all;
   }
 
   function markItemHint(el, cls, ms) {
@@ -2906,7 +3280,7 @@
     const a = play.attempt;
     const hintsMax = diffCfg().hints;
     if (a.hints >= hintsMax) return;
-    const pool = unplacedEls();
+    const pool = accessibleUnplacedEls();
     if (!pool.length) return;
     const fresh = pool.filter((el) => !el.classList.contains('is-sniffed'));
     const list = fresh.length ? fresh : pool;
@@ -2925,7 +3299,7 @@
 
   function useSniff() {
     if (!play || play.mode !== 'active') return;
-    const pool = unplacedEls();
+    const pool = accessibleUnplacedEls();
     if (!pool.length) return;
     const now = Date.now();
     const st = sniffState(play.L.id, now);
@@ -3017,30 +3391,83 @@
       if (itemEl) itemEl.classList.remove('is-dragging');
       return;
     }
+    const boxCat = play.catById.get(boxEl.dataset.cat);
+    if (!boxCat) {
+      if (ghost) ghost.remove();
+      if (itemEl) itemEl.classList.remove('is-dragging');
+      return;
+    }
+    if (boxCat.wildcard) {
+      const a = play.attempt;
+      const used = a.placed.filter((id) => a.assign && a.assign[id] === boxCat.id).length;
+      const cap = boxCat.capacity || 5;
+      if (used >= cap) {
+        showTip(`<b>Коробка «${boxCat.name}» уже заполнена.</b> В ней ${cap} предметов — в эту коробку больше положить нельзя.`);
+        sfx.error();
+        if (ghost) ghost.remove();
+        if (itemEl) itemEl.classList.remove('is-dragging');
+        return;
+      }
+      correctPlace(item, boxEl, ghost, itemEl);
+      return;
+    }
     if (boxEl.dataset.cat === item.cat) correctPlace(item, boxEl, ghost, itemEl);
     else wrongPlace(item, boxEl, ghost, itemEl);
+  }
+
+  function updateBoxUI(boxEl, cat) {
+    if (!play || !boxEl || !cat) return { done: false, count: 0, total: 0 };
+    const a = play.attempt;
+    const placed = a.placed || [];
+    let count = 0;
+    let total = 0;
+    if (cat.wildcard) {
+      total = cat.capacity || 5;
+      count = placed.filter((id) => a.assign && a.assign[id] === cat.id).length;
+    } else {
+      const items = play.catItems.get(cat.id) || [];
+      total = items.length;
+      count = items.filter((it) => placed.includes(it.id)).length;
+    }
+    const done = total > 0 && count >= total;
+    boxEl.classList.toggle('is-done', done);
+    const cnt = boxEl.querySelector('.box-count');
+    if (cnt) cnt.textContent = `${count}/${total}`;
+    boxEl.setAttribute('aria-label', `Коробка «${cat.name}»: ${count} из ${total}`);
+    return { done, count, total };
   }
 
   function correctPlace(item, boxEl, ghost, itemEl) {
     const level = play.L;
     const a = play.attempt;
     const catId = boxEl.dataset.cat;
+    const cat = play.catById.get(catId);
+    const wild = !!(cat && cat.wildcard);
     a.placed.push(item.id);
+    if (!a.assign || typeof a.assign !== 'object') a.assign = {};
+    a.assign[item.id] = catId;
     const now = performance.now();
-    play.combo = a.placed.length > 1 && now - (play.lastPlaceAt || 0) < 3600 ? (play.combo || 1) + 1 : 1;
+    play.combo = a.placed.length > 1 && now - (play.lastPlaceAt || 0) < 3000 ? (play.combo || 1) + 1 : 1;
     play.lastPlaceAt = now;
     save();
 
     if (selectedId === item.id) deselect();
     if (itemEl) {
-      itemEl.classList.remove('is-dragging', 'is-selected', 'is-hinted', 'is-sniffed', 'is-wrong');
+      itemEl.classList.remove('is-dragging', 'is-selected', 'is-hinted', 'is-sniffed', 'is-wrong', 'is-labeled');
       itemEl.classList.add('is-placed');
       itemEl.setAttribute('aria-pressed', 'false');
       itemEl.setAttribute('aria-hidden', 'true');
       itemEl.tabIndex = -1;
     }
 
-    const slot = boxEl.querySelector(`.slot[data-slot="${item.id}"]`);
+    let slot = null;
+    if (wild) {
+      const used = a.placed.filter((id) => a.assign[id] === catId).length;
+      slot = boxEl.querySelectorAll('.slot')[used - 1] || null;
+      if (slot) slot.dataset.slot = item.id;
+    } else {
+      slot = boxEl.querySelector(`.slot[data-slot="${item.id}"]`);
+    }
     if (slot) {
       slot.classList.remove('is-filled', 'is-pop');
       slot.innerHTML = iconSvg(item.icon);
@@ -3048,34 +3475,28 @@
       void slot.offsetWidth;
       slot.classList.add('is-pop');
     }
-    flyGhostToSlot(ghost, slot);
+    const target = slot || boxEl;
+    flyGhostToSlot(ghost, target);
     showCombo(play.combo);
+    const sr = target.getBoundingClientRect();
+    const cx = sr.left + sr.width / 2;
+    const cy = sr.top + sr.height / 2;
+    fxBurstAt(cx, cy, [cat.color, '#ffe2a1', '#fff6e0'], 6 + Math.min(6, play.combo), 26);
+    fxFloatText(cx, sr.top + sr.height * 0.2, play.combo >= 2 ? `+1 · ×${play.combo}` : '+1');
 
-    const catItems = play.catItems.get(catId) || [];
-    const done = catItems.every((it) => a.placed.includes(it.id));
-    const cat = play.catById.get(catId);
-    if (slot) {
-      const sr = slot.getBoundingClientRect();
-      const cx = sr.left + sr.width / 2;
-      const cy = sr.top + sr.height / 2;
-      fxBurstAt(cx, cy, [cat.color, '#ffe2a1', '#fff6e0'], 6 + Math.min(6, play.combo), 26);
-      fxFloatText(cx, sr.top + sr.height * 0.2, play.combo >= 2 ? `+1 · ×${play.combo}` : '+1');
-    }
-    if (done && !boxEl.classList.contains('is-done')) {
-      boxEl.classList.add('is-done');
-      boxEl.setAttribute('aria-label', `Коробка «${cat.name}»: ${catItems.length} из ${catItems.length}`);
+    const info = updateBoxUI(boxEl, cat);
+    if (info.done) {
       sfx.boxDone();
       const br = boxEl.getBoundingClientRect();
       fxBurstAt(br.left + br.width / 2, br.top + br.height / 2, [cat.color, '#ffe2a1', '#c7974c', '#fff6e0'], 18, 64);
-      if (a.placed.length < level.items.length) toast(`Коробка «${cat.name}» заполнена.`, 'good');
+      if (a.placed.length < play.room.items.length) toast(`Коробка «${cat.name}» заполнена.`, 'good');
     } else {
-      const placedInBox = catItems.filter((it) => a.placed.includes(it.id)).length;
-      boxEl.setAttribute('aria-label', `Коробка «${cat.name}»: ${placedInBox} из ${catItems.length}`);
       sfx.place(play.combo);
     }
 
+    refreshBlocked();
     updatePillUI();
-    if (a.placed.length >= level.items.length) finishRoom(level);
+    if (a.placed.length >= play.room.items.length) finishRoom(level);
   }
 
   function wrongPlace(item, boxEl, ghost, itemEl) {
@@ -3156,9 +3577,13 @@
     clearTimeout(play.tipTimer);
     clearTimeout(play.firstTipTimer);
     clearTimeout(play.autoTimer);
+    clearTimeout(play.labelTimer);
 
     if (selectedId) deselect();
-    play.itemEls.forEach((el) => el.classList.remove('is-selected', 'is-hinted', 'is-sniffed', 'is-dragging'));
+    play.labeledId = null;
+    play.blockers = new Map();
+    play.itemEls.forEach((el) => el.classList.remove('is-selected', 'is-hinted', 'is-sniffed', 'is-dragging', 'is-labeled', 'is-covered'));
+    play.itemEls.forEach((el) => { el.removeAttribute('aria-disabled'); delete el.dataset.blockedBy; });
     if (drag) { if (drag.ghost) drag.ghost.remove(); drag = null; }
 
     const stage = play.stage;
@@ -3297,54 +3722,65 @@
 
   function kzCfg(level) {
     const id = level.id;
+    const d = diffCfg();
+    const k = d.kz;
+    const types = Math.min(KZ_TYPES.length, k.types);
+    const targetBase = 1300 + (id % 5) * 150;
     return {
-      target: 1300 + (id % 5) * 150,
-      clueType: id % KZ_TYPES.length,
-      clueGoal: 5 + (id % 3),
-      moves: 20,
+      board: k.board,
+      types,
+      target: Math.round((targetBase * k.targetMul) / 50) * 50,
+      clueType: id % types,
+      clueGoal: Math.max(3, 5 + (id % 3) + k.clueDelta),
+      moves: k.moves,
+      nose: k.nose,
     };
   }
 
-  function kzNewBoard(rng) {
+  function kzNewBoard(rng, n, types) {
+    const total = n * n;
+    const typeCount = Math.min(KZ_TYPES.length, types || KZ_TYPES.length);
     for (let attempt = 0; attempt < 80; attempt += 1) {
-      const b = new Array(36);
-      for (let i = 0; i < 36; i += 1) {
-        const r = Math.floor(i / 6);
-        const c = i % 6;
+      const b = new Array(total);
+      for (let i = 0; i < total; i += 1) {
+        const r = Math.floor(i / n);
+        const c = i % n;
         const bad = new Set();
         if (c >= 2 && b[i - 1] === b[i - 2]) bad.add(b[i - 1]);
-        if (r >= 2 && b[i - 6] === b[i - 12]) bad.add(b[i - 6]);
-        const opts = [0, 1, 2, 3, 4].filter((t) => !bad.has(t));
+        if (r >= 2 && b[i - n] === b[i - 2 * n]) bad.add(b[i - n]);
+        const opts = [];
+        for (let t = 0; t < typeCount; t += 1) if (!bad.has(t)) opts.push(t);
         b[i] = opts[Math.floor(rng() * opts.length)];
       }
       if (!kzFindGroups(b).length && kzFindMove(b)) return b;
     }
-    return Array.from({ length: 36 }, (_, i) => (i * 3 + Math.floor(i / 6)) % 5);
+    return Array.from({ length: total }, (_, i) => (i * 3 + Math.floor(i / n)) % typeCount);
   }
 
   function kzFindGroups(board) {
+    const n = Math.round(Math.sqrt(board.length)) || 6;
     const runs = [];
-    for (let r = 0; r < 6; r += 1) {
+    for (let r = 0; r < n; r += 1) {
       let c = 0;
-      while (c < 6) {
+      while (c < n) {
         let e = c + 1;
-        while (e < 6 && board[r * 6 + e] === board[r * 6 + c]) e += 1;
-        if (e - c >= 3 && board[r * 6 + c] >= 0) {
+        while (e < n && board[r * n + e] === board[r * n + c]) e += 1;
+        if (e - c >= 3 && board[r * n + c] >= 0) {
           const cells = [];
-          for (let x = c; x < e; x += 1) cells.push(r * 6 + x);
+          for (let x = c; x < e; x += 1) cells.push(r * n + x);
           runs.push({ cells, dir: 'h', len: e - c });
         }
         c = e;
       }
     }
-    for (let c = 0; c < 6; c += 1) {
+    for (let c = 0; c < n; c += 1) {
       let r = 0;
-      while (r < 6) {
+      while (r < n) {
         let e = r + 1;
-        while (e < 6 && board[e * 6 + c] === board[r * 6 + c]) e += 1;
-        if (e - r >= 3 && board[r * 6 + c] >= 0) {
+        while (e < n && board[e * n + c] === board[r * n + c]) e += 1;
+        if (e - r >= 3 && board[r * n + c] >= 0) {
           const cells = [];
-          for (let y = r; y < e; y += 1) cells.push(y * 6 + c);
+          for (let y = r; y < e; y += 1) cells.push(y * n + c);
           runs.push({ cells, dir: 'v', len: e - r });
         }
         r = e;
@@ -3379,15 +3815,16 @@
   }
 
   function kzFindMove(board) {
+    const n = Math.round(Math.sqrt(board.length)) || 6;
     const dirs = [[1, 0], [0, 1]];
-    for (let r = 0; r < 6; r += 1) {
-      for (let c = 0; c < 6; c += 1) {
-        const a = r * 6 + c;
+    for (let r = 0; r < n; r += 1) {
+      for (let c = 0; c < n; c += 1) {
+        const a = r * n + c;
         for (let d = 0; d < 2; d += 1) {
           const nr = r + dirs[d][0];
           const nc = c + dirs[d][1];
-          if (nr >= 6 || nc >= 6) continue;
-          const b = nr * 6 + nc;
+          if (nr >= n || nc >= n) continue;
+          const b = nr * n + nc;
           if (board[a] === board[b]) continue;
           const tmp = board[a];
           board[a] = board[b];
@@ -3403,20 +3840,22 @@
     return null;
   }
 
-  function kzGravity(board, rng, falls) {
-    for (let c = 0; c < 6; c += 1) {
-      let write = 5;
-      for (let r = 5; r >= 0; r -= 1) {
-        const v = board[r * 6 + c];
+  function kzGravity(board, rng, falls, types) {
+    const n = Math.round(Math.sqrt(board.length)) || 6;
+    const typeCount = Math.min(KZ_TYPES.length, types || KZ_TYPES.length);
+    for (let c = 0; c < n; c += 1) {
+      let write = n - 1;
+      for (let r = n - 1; r >= 0; r -= 1) {
+        const v = board[r * n + c];
         if (v >= 0) {
-          board[write * 6 + c] = v;
-          if (falls) falls[write * 6 + c] = write - r;
+          board[write * n + c] = v;
+          if (falls) falls[write * n + c] = write - r;
           write -= 1;
         }
       }
       for (let r = write; r >= 0; r -= 1) {
-        board[r * 6 + c] = Math.floor(rng() * KZ_TYPES.length);
-        if (falls) falls[r * 6 + c] = write - r + 1;
+        board[r * n + c] = Math.floor(rng() * typeCount);
+        if (falls) falls[r * n + c] = write - r + 1;
       }
     }
   }
@@ -3437,7 +3876,7 @@
         return true;
       }
     }
-    kz.board = kzNewBoard(kz.rng);
+    kz.board = kzNewBoard(kz.rng, kz.cfg.board, kz.cfg.types);
     kz.selected = null;
     return true;
   }
@@ -3445,12 +3884,15 @@
   function kuziaHTML(level) {
     const cfg = kzCfg(level);
     const clue = KZ_TYPES[cfg.clueType];
+    const diff = diffCfg();
     const ny = isNy(level);
     const bag = bagOf(level);
     const best = bag.kuzia[level.id] ? bag.kuzia[level.id].best : 0;
     const backHref = ny ? `#newyear/${level.n}` : `#play/${level.id}`;
     const backLabel = ny ? 'К комнате дела' : 'К делу';
     const kicker = ny ? `Новогодняя игра · Дело № ${level.n} из ${NY_LEVELS.length}` : `Кузины расследования · Дело № ${level.id}`;
+    const modeBtns = Object.values(DIFFICULTIES).map((d) => `<button class="kz-mode${d.id === diff.id ? ' is-active' : ''}" type="button" data-action="set-difficulty" data-diff="${d.id}" aria-pressed="${d.id === diff.id}" title="${d.desc}">${d.tag}</button>`).join('');
+    const noseWord = cfg.nose === 1 ? 'нюх' : 'нюха';
     return `<div class="page page-kuzia${ny ? ' page-nykuzia' : ''}">
       ${ambientHTML('play')}
       <div class="kuzia">
@@ -3464,10 +3906,14 @@
         </div>
         <div class="kuzia-grid">
           <div class="kuzia-board-col">
-            <div class="kuzia-board" id="kz-board" role="group" aria-label="Игровое поле «три в ряд», 6 на 6"></div>
+            <div class="kuzia-board" id="kz-board" role="group" style="--kz-n:${cfg.board}" aria-label="Игровое поле «три в ряд», ${cfg.board} на ${cfg.board}"></div>
             <p class="kuzia-msg" id="kz-msg" role="status" aria-live="polite"></p>
           </div>
           <aside class="kuzia-side" aria-label="Цели и бонусы Кузи">
+            <div class="kz-modes-wrap">
+              <div class="kz-modes" role="group" aria-label="Сложность «Три в ряд»">${modeBtns}</div>
+              <p class="kz-modes-note">${cfg.board}×${cfg.board} · ${cfg.types} ${pluralWord(cfg.types, 'фишка', 'фишки', 'фишек')} · ${cfg.moves} ходов · ${cfg.nose} ${noseWord}</p>
+            </div>
             <div class="kuzia-goals">
               <div class="kz-goal kz-goal-clue" style="--c:${clue.deep};--soft:${clue.soft}">
                 <span class="kz-goal-ico">${iconSvg(clue.icon)}</span>
@@ -3489,7 +3935,7 @@
               <p>Собирайте <b>три в ряд</b> и улики «${clue.name}». <b>Четыре в ряд</b> — «Лупа Кузи»: чистит ряд и столбец. <b>Пять в ряд</b> или уголок — «Звезда Кузи»: собирает все такие фишки. Каскад из двух серий возвращает ход.</p>
             </div>
             <div class="kuzia-actions">
-              <button class="btn btn-ghost kz-btn" type="button" id="kz-nose" data-action="kz-nose">${UI.paw} Кузин нюх <span id="kz-nose-count">1</span></button>
+              <button class="btn btn-ghost kz-btn" type="button" id="kz-nose" data-action="kz-nose">${UI.paw} Кузин нюх <span id="kz-nose-count">${cfg.nose}</span></button>
               <button class="btn btn-ghost kz-btn" type="button" data-action="kz-restart">${UI.replay} Заново</button>
             </div>
           </aside>
@@ -3503,8 +3949,8 @@
     const seed = (Math.imul(level.id, 2654435761) ^ (Date.now() & 0xffffffff)) >>> 0;
     const rng = kzRng(seed);
     kz = {
-      L: level, cfg, rng, board: kzNewBoard(rng),
-      selected: null, nose: null, noseUsed: false,
+      L: level, cfg, rng, board: kzNewBoard(rng, cfg.board, cfg.types),
+      selected: null, nose: null, noseLeft: cfg.nose,
       score: 0, clue: 0, moves: cfg.moves,
       busy: false, over: false, timer: 0, timers: new Set(),
       msg: 'Соберите три в ряд — или доверьтесь нюху Кузи.',
@@ -3608,7 +4054,8 @@
       const ta = tiles[a];
       const tb = tiles[b];
       if (!ta || !tb) { resolve(true); return; }
-      const ra = Math.floor(a / 6), ca = a % 6, rb = Math.floor(b / 6), cb = b % 6;
+      const n = kz.cfg.board;
+      const ra = Math.floor(a / n), ca = a % n, rb = Math.floor(b / n), cb = b % n;
       const dx = cb - ca, dy = rb - ra;
       ta.style.setProperty('--tx', `calc(${dx} * (100% + var(--kz-gap, 5px)))`);
       ta.style.setProperty('--ty', `calc(${dy} * (100% + var(--kz-gap, 5px)))`);
@@ -3652,8 +4099,9 @@
     const layer = kzFxLayer();
     if (layer) layer.innerHTML = '';
     if (boardEl) boardEl.classList.add('is-shuffling');
+    const n = game.cfg.board;
     kzTileEls().forEach((el, i) => {
-      el.style.setProperty('--sh', String(((i % 6) + Math.floor(i / 6)) * 12) + 'ms');
+      el.style.setProperty('--sh', String(((i % n) + Math.floor(i / n)) * 12) + 'ms');
     });
     if (!(await kzDelay(370)) || kz !== game) return false;
     if (boardEl) boardEl.classList.remove('is-shuffling');
@@ -3667,8 +4115,12 @@
     if (!kz) return;
     const el = document.getElementById('kz-board');
     if (!el) return;
+    const n = kz.cfg.board;
+    const total = n * n;
+    el.style.setProperty('--kz-n', String(n));
+    el.setAttribute('aria-label', `Игровое поле «три в ряд», ${n} на ${n}`);
     let tiles = Array.from(el.querySelectorAll('.kz-tile'));
-    if (tiles.length !== 36) {
+    if (tiles.length !== total) {
       el.innerHTML = kz.board.map((t, i) => {
         const meta = KZ_TYPES[t] || KZ_TYPES[0];
         return `<button class="kz-tile is-${meta.id}" type="button" data-action="kz-tile" data-idx="${i}" style="--i:${i}">${iconSvg(meta.icon)}</button>`;
@@ -3688,8 +4140,8 @@
       btn.dataset.type = String(typeIdx);
       btn.disabled = disabled;
       btn.setAttribute('aria-pressed', kz.selected === i ? 'true' : 'false');
-      const r = Math.floor(i / 6) + 1;
-      const c = (i % 6) + 1;
+      const r = Math.floor(i / n) + 1;
+      const c = (i % n) + 1;
       btn.setAttribute('aria-label', `${meta.name}, ряд ${r}, столбец ${c}${kz.selected === i ? ', выбрано' : ''}`);
       btn.style.setProperty('--i', String(i));
       if (btn.dataset.icon !== String(typeIdx)) {
@@ -3727,9 +4179,9 @@
     }
     const nose = document.getElementById('kz-nose');
     if (nose) {
-      nose.disabled = kz.noseUsed || kz.busy || kz.over;
+      nose.disabled = kz.noseLeft <= 0 || kz.busy || kz.over;
       const cnt = document.getElementById('kz-nose-count');
-      if (cnt) cnt.textContent = kz.noseUsed ? '0' : '1';
+      if (cnt) cnt.textContent = String(Math.max(0, kz.noseLeft));
     }
   }
 
@@ -3740,7 +4192,8 @@
 
   function kzTap(idx) {
     if (!kz || kz.busy || kz.over) return;
-    if (!Number.isInteger(idx) || idx < 0 || idx >= 36) return;
+    const n = kz.cfg.board;
+    if (!Number.isInteger(idx) || idx < 0 || idx >= n * n) return;
     if (kz.nose) { kz.nose = null; kzRenderBoard(); }
     if (kz.selected == null) {
       kz.selected = idx;
@@ -3755,7 +4208,7 @@
       return;
     }
     const a = kz.selected;
-    const r1 = Math.floor(a / 6), c1 = a % 6, r2 = Math.floor(idx / 6), c2 = idx % 6;
+    const r1 = Math.floor(a / n), c1 = a % n, r2 = Math.floor(idx / n), c2 = idx % n;
     if (Math.abs(r1 - r2) + Math.abs(c1 - c2) !== 1) {
       kz.selected = idx;
       sfx.select();
@@ -3822,6 +4275,8 @@
     if (!game) return;
     const cfg = game.cfg;
     const board = game.board;
+    const n = cfg.board;
+    const total = n * n;
     const anim = kzAnimOn();
     const boardEl = document.getElementById('kz-board');
     game.moves = Math.max(0, game.moves - 1);
@@ -3841,14 +4296,14 @@
         const isLens = !isStar && g.maxRun === 4;
         if (isStar) {
           stars += 1;
-          for (let i = 0; i < 36; i += 1) if (board[i] === g.type) clear.add(i);
+          for (let i = 0; i < total; i += 1) if (board[i] === g.type) clear.add(i);
         } else if (isLens) {
           lens += 1;
           const pivot = focus >= 0 && g.cells.has(focus) ? focus : g.cells.values().next().value;
-          const pr = Math.floor(pivot / 6);
-          const pc = pivot % 6;
-          for (let c = 0; c < 6; c += 1) clear.add(pr * 6 + c);
-          for (let r = 0; r < 6; r += 1) clear.add(r * 6 + pc);
+          const pr = Math.floor(pivot / n);
+          const pc = pivot % n;
+          for (let c = 0; c < n; c += 1) clear.add(pr * n + c);
+          for (let r = 0; r < n; r += 1) clear.add(r * n + pc);
         } else {
           g.cells.forEach((i) => clear.add(i));
         }
@@ -3895,8 +4350,8 @@
         if (boardEl) boardEl.classList.remove('is-lens-on', 'is-star-on');
       }
 
-      const falls = new Array(36).fill(0);
-      kzGravity(board, game.rng, falls);
+      const falls = new Array(total).fill(0);
+      kzGravity(board, game.rng, falls, cfg.types);
       kzRenderBoard();
       if (anim) {
         const tiles = kzTileEls();
@@ -4003,9 +4458,9 @@
 
   function kzNose() {
     if (!kz || kz.busy || kz.over) return;
-    if (kz.noseUsed) {
+    if (kz.noseLeft <= 0) {
       sfx.click();
-      toast('Кузин нюх уже использован в этой партии.', '');
+      toast('Кузин нюх в этой партии закончился.', '');
       return;
     }
     const move = kzFindMove(kz.board);
@@ -4016,7 +4471,7 @@
       return;
     }
     kz.nose = move;
-    kz.noseUsed = true;
+    kz.noseLeft -= 1;
     kz.selected = null;
     kz.msg = 'Кузин нюх подсказал: поменяйте две подсвеченные фишки.';
     sfx.hint();
@@ -4135,6 +4590,12 @@
     if (play.attempt.placed.includes(id)) return;
     if (!play.itemEls.has(id)) return;
     e.preventDefault();
+    showItemLabel(id);
+    const under = play.blockers && play.blockers.get(id);
+    if (under && under.length) {
+      blockedTip(itemEl);
+      return;
+    }
     itemEl.classList.add('is-pressed');
     drag = {
       id, itemEl, pointerId: e.pointerId, pointerType: e.pointerType || 'mouse',
@@ -4537,10 +4998,7 @@
         bag.attempts[level.id] = attempt;
         save();
       }
-      if (attempt) {
-        const valid = new Set(level.items.map((it) => it.id));
-        attempt.placed = (Array.isArray(attempt.placed) ? attempt.placed : []).filter((id, i, arr) => valid.has(id) && arr.indexOf(id) === i);
-      }
+      if (attempt) reconcileAttempt(level, attempt, roomFor(level));
       const mode = attempt ? 'active' : 'done';
       app.innerHTML = headerHTML('home') + `<main id="main" tabindex="-1">${playHTML(level, mode, attempt, result)}</main>`;
       markPageIn();
@@ -4590,10 +5048,7 @@
         state.attempts[level.id] = attempt;
         save();
       }
-      if (attempt) {
-        const valid = new Set(level.items.map((it) => it.id));
-        attempt.placed = (Array.isArray(attempt.placed) ? attempt.placed : []).filter((id) => valid.has(id));
-      }
+      if (attempt) reconcileAttempt(level, attempt, roomFor(level));
       const mode = attempt ? 'active' : 'done';
       app.innerHTML = headerHTML('cases') + `<main id="main" tabindex="-1">${playHTML(level, mode, attempt, result)}</main>`;
       markPageIn();
