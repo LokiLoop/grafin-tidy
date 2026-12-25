@@ -8,9 +8,14 @@
   const CAT_AVATAR = window.CAT_AVATAR || '';
   const ROOMS = window.ROOMS || {};
   const iconSvg = (name) => (window.iconSvg ? window.iconSvg(name) : '');
-  const SAVE_KEY = 'grafin-tidy-v2';
+  const BONUSES = window.CAT_BONUSES || [];
+  const BONUS_ART = window.CAT_BONUS_ART || {};
+  const BONUS_BY_LEVEL = new Map(BONUSES.map((b) => [b.level, b]));
+  const LEVEL_BY_ID = new Map(LEVELS.map((L) => [L.id, L]));
+  const SAVE_BASE = 'grafin-tidy-v2';
   const TOTAL_ITEMS = LEVELS.reduce((sum, l) => sum + l.items.length, 0);
   const STARS_MAX = LEVELS.length * 3;
+  const MOTES = [[14, 30, 0.0, 5.2], [26, 62, 1.1, 6.4], [41, 24, 2.2, 4.8], [55, 70, 0.7, 7.0], [68, 34, 1.8, 5.6], [79, 58, 2.9, 6.1], [88, 26, 0.4, 5.0], [33, 82, 2.4, 6.8], [61, 16, 1.5, 5.4], [9, 74, 3.1, 6.6]];
   const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const IS_STANDALONE = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
@@ -21,8 +26,85 @@
     const t = tgApp();
     return !!(t && t.initData !== undefined && (t.initData || (t.platform && t.platform !== 'unknown')));
   };
+  function tgUser() {
+    const t = tgApp();
+    if (!t) return null;
+    try {
+      if (t.initDataUnsafe && t.initDataUnsafe.user && t.initDataUnsafe.user.id != null) return t.initDataUnsafe.user;
+      if (typeof t.initData === 'string' && t.initData) {
+        const part = t.initData.split('&').find((p) => p.indexOf('user=') === 0);
+        if (part) return JSON.parse(decodeURIComponent(part.slice(5)));
+      }
+    } catch (err) { /* ignore */ }
+    return null;
+  }
+  const tgUid = () => {
+    const u = tgUser();
+    return u && u.id != null ? String(u.id) : '';
+  };
+  const saveKey = () => (tgUid() ? SAVE_BASE + ':tg:' + tgUid() : SAVE_BASE);
+  const catName = (cat) => (cat === 'seya' ? 'Сея' : 'Фрида');
+  const catGen = (cat) => (cat === 'seya' ? 'Сеи' : 'Фриды');
+  const catFull = (cat) => (cat === 'seya' ? 'Сея, рыжая кошка' : 'Фрида, чёрная кошка');
+  const catSub = (cat) => (cat === 'seya'
+    ? 'Рыжая кошка семьи Дьяченко · любит уют, выпечку и солнце'
+    : 'Чёрная кошка семьи Дьяченко · хранит тишину, сны и ночной покой');
+
+  const DIFFICULTIES = {
+    easy: { id: 'easy', name: 'Уютная', tag: 'Легко', desc: 'Крупные предметы, 5 подсказок и мягкие звёзды.', item: 1.12, hints: 5, three: 2, two: 5 },
+    normal: { id: 'normal', name: 'Сыщик', tag: 'Средне', desc: 'Классические правила: 3 подсказки и честные звёзды.', item: 1, hints: 3, three: 1, two: 4 },
+    hard: { id: 'hard', name: 'Туман', tag: 'Сложно', desc: 'Мелкие предметы, 2 подсказки и строгие звёзды.', item: 0.88, hints: 2, three: 0, two: 2 },
+  };
+  const diffCfg = () => DIFFICULTIES[state.difficulty] || DIFFICULTIES.normal;
+
+  const SNIFF_MAX = 3;
+  const SNIFF_REGEN = 4 * 60 * 1000;
+  const KUZIA_REFUSALS = [
+    'Фух! Нос перегрелся. Дай хвосту отдохнуть — ещё {time}, и я снова в деле.',
+    'Кузя не может нюхать: усы требуют чая с ватрушкой. Возвращайся через {time}.',
+    'Я не упрямый, я экономный! Нос в отпуске ещё {time}.',
+    'Ой-ой, лапы устали бегать за уликами. Передохну {time} — и снова помогу.',
+    'Демон на перекуре: унюхал что-то вкусное и отвлёкся. Ждать {time}.',
+    'Нюх-то есть, да сил нет! Дай мне {time} на сон у камина.',
+    'Кузя объявляет технический перерыв: {time} тишины и никакого перца.',
+  ];
+  function sniffState(levelId, now) {
+    const t = now || Date.now();
+    const cur = state.sniff[levelId];
+    let charges = cur ? Math.max(0, Math.min(SNIFF_MAX, cur.charges | 0)) : SNIFF_MAX;
+    let nextAt = cur ? Math.max(0, Number(cur.nextAt) || 0) : 0;
+    let grew = false;
+    if (charges >= SNIFF_MAX) {
+      nextAt = 0;
+    } else {
+      if (!nextAt) nextAt = t + SNIFF_REGEN;
+      if (t >= nextAt) {
+        const add = Math.floor((t - nextAt) / SNIFF_REGEN) + 1;
+        const next = Math.min(SNIFF_MAX, charges + add);
+        grew = next > charges;
+        charges = next;
+        nextAt = charges >= SNIFF_MAX ? 0 : nextAt + add * SNIFF_REGEN;
+      }
+    }
+    if (!cur || cur.charges !== charges || cur.nextAt !== nextAt) {
+      state.sniff[levelId] = { charges, nextAt };
+      if (grew) save();
+    }
+    return { charges, nextAt, grew };
+  }
+  const fmtWait = (ms) => {
+    const sec = Math.max(0, Math.ceil(ms / 1000));
+    return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+  };
+  const sniffTitle = (st) => (st.charges <= 0
+    ? 'Кузя · ' + fmtWait(st.nextAt - Date.now())
+    : 'Кузя · ' + st.charges + '/' + SNIFF_MAX);
+  const sniffSub = (st) => (st.charges <= 0
+    ? 'отдыхает · след'
+    : 'подсветит предмет');
+
   function tgHaptic(kind) {
-    if (!isTg()) return;
+    if (!isTg() || state.vibration === false) return;
     const t = tgApp();
     const h = t && t.HapticFeedback;
     if (!h) return;
@@ -61,6 +143,9 @@
     alert: line('<path d="M12 4 3.2 20h17.6L12 4z"/><path d="M12 10v4.2"/><circle cx="12" cy="17" r=".95" fill="currentColor" stroke="none"/>'),
     info: line('<circle cx="12" cy="12" r="9"/><path d="M12 11v5.2"/><circle cx="12" cy="7.6" r=".95" fill="currentColor" stroke="none"/>'),
     home: line('<path d="M4 11.2 12 4.4l8 6.8"/><path d="M6.2 9.8v9.6h11.6V9.8"/><path d="M10 19.4v-5.2h4v5.2"/>'),
+    fullscreen: line('<path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15"/>'),
+    fullscreenExit: line('<path d="M9 4.5V9H4.5M19.5 9H15V4.5M15 19.5V15h4.5M4.5 15H9v4.5"/>'),
+    settings: line('<circle cx="12" cy="12" r="3.2"/><path d="M12 3.2v2.4M12 18.4v2.4M3.2 12h2.4M18.4 12h2.4M5.8 5.8l1.7 1.7M16.5 16.5l1.7 1.7M18.2 5.8l-1.7 1.7M7.5 16.5l-1.7 1.7"/>'),
   };
 
   function svgClass(svg, cls) {
@@ -79,7 +164,7 @@
   /* ─────────────── Состояние и сохранение ─────────────── */
 
   function freshState() {
-    return { sound: true, results: {}, secrets: {}, attempts: {}, ts: 0 };
+    return { sound: true, vibration: true, results: {}, secrets: {}, bonuses: {}, sniff: {}, difficulty: 'normal', attempts: {}, ts: 0, uid: '' };
   }
   function freshAttempt() {
     return { placed: [], errors: 0, hints: 0, kuzia: 0 };
@@ -90,6 +175,9 @@
     if (!d || typeof d !== 'object') return base;
     base.ts = Math.max(0, Number(d.ts) || 0);
     base.sound = d.sound !== false;
+    base.vibration = d.vibration !== false;
+    base.uid = typeof d.uid === 'string' ? d.uid.slice(0, 32) : '';
+    base.difficulty = DIFFICULTIES[d.difficulty] ? d.difficulty : 'normal';
       if (d.results && typeof d.results === 'object') {
         LEVELS.forEach((L) => {
           const r = d.results[L.id];
@@ -98,7 +186,7 @@
           base.results[L.id] = {
             stars: Math.min(3, Math.max(1, Math.floor(Number(r.stars)) || 1)),
             errors: Math.max(0, Math.floor(Number(r.errors)) || 0),
-            hints: Math.max(0, Math.min(3, Math.floor(Number(r.hints)) || 0)),
+            hints: Math.max(0, Math.min(5, Math.floor(Number(r.hints)) || 0)),
             kuzia: r.kuzia ? 1 : 0,
             completedAt: Number(r.completedAt) || Date.now(),
             deduction: {
@@ -112,6 +200,20 @@
       if (d.secrets && typeof d.secrets === 'object') {
         LEVELS.forEach((L) => { if (d.secrets[L.id]) base.secrets[L.id] = true; });
       }
+      if (d.bonuses && typeof d.bonuses === 'object') {
+        BONUSES.forEach((b) => { if (d.bonuses[b.level]) base.bonuses[b.level] = true; });
+      }
+      if (d.sniff && typeof d.sniff === 'object') {
+        LEVELS.forEach((L) => {
+          const sn = d.sniff[L.id];
+          if (!sn || typeof sn !== 'object') return;
+          const rawCharges = Number(sn.charges);
+          if (!Number.isFinite(rawCharges)) return;
+          const charges = Math.max(0, Math.min(3, Math.floor(rawCharges)));
+          const nextAt = Math.max(0, Number(sn.nextAt) || 0);
+          base.sniff[L.id] = { charges, nextAt: charges >= 3 ? 0 : nextAt };
+        });
+      }
       if (d.attempts && typeof d.attempts === 'object') {
         LEVELS.forEach((L) => {
           const a = d.attempts[L.id];
@@ -121,7 +223,7 @@
           base.attempts[L.id] = {
             placed,
             errors: Math.max(0, Math.floor(Number(a.errors)) || 0),
-            hints: Math.max(0, Math.min(3, Math.floor(Number(a.hints)) || 0)),
+            hints: Math.max(0, Math.min(5, Math.floor(Number(a.hints)) || 0)),
             kuzia: a.kuzia ? 1 : 0,
           };
         });
@@ -130,15 +232,28 @@
   }
 
   function loadState() {
+    const uid = tgUid();
+    let raw = null;
+    try {
+      raw = localStorage.getItem(saveKey());
+      if (!raw && uid) raw = localStorage.getItem(SAVE_BASE); // перенос старого сохранения в профиль Telegram
+    } catch (err) { /* localStorage недоступен — играем без сохранения */ }
     let d = null;
-    try { d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch (err) { /* localStorage недоступен — играем без сохранения */ }
-    return sanitizeState(d);
+    try { d = raw ? JSON.parse(raw) : null; } catch (err) { d = null; }
+    const st = sanitizeState(d);
+    if (uid) {
+      if (st.uid && st.uid !== uid) return freshState();
+      st.uid = uid;
+    }
+    return st;
   }
 
   let state = loadState();
   function save() {
     state.ts = Date.now();
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (err) { /* ignore */ }
+    const uid = tgUid();
+    if (uid) state.uid = uid;
+    try { localStorage.setItem(saveKey(), JSON.stringify(state)); } catch (err) { /* ignore */ }
     scheduleTgCloudSave();
   }
 
@@ -206,36 +321,174 @@
     } catch (err) { done(null); }
   }
 
+  const tgVer = (v) => {
+    const t = tgApp();
+    if (!t) return false;
+    try {
+      if (typeof t.isVersionAtLeast === 'function') return t.isVersionAtLeast(v);
+      return parseFloat(t.version || '0') >= parseFloat(v);
+    } catch (err) { return false; }
+  };
+
+  function tgApplyTheme() {
+    if (!isTg()) return;
+    const t = tgApp();
+    const p = (t && t.themeParams) || {};
+    const root = document.documentElement;
+    root.dataset.tgScheme = t && t.colorScheme === 'light' ? 'light' : 'dark';
+    const set = (name, val) => { if (val) root.style.setProperty(name, val); };
+    set('--tg-bg', p.bg_color);
+    set('--tg-secondary-bg', p.secondary_bg_color);
+    set('--tg-text', p.text_color);
+    set('--tg-hint', p.hint_color);
+    set('--tg-button', p.button_color);
+    set('--tg-button-text', p.button_text_color);
+  }
+
+  function tgSafeArea() {
+    if (!isTg()) return;
+    const t = tgApp();
+    const sa = (t && t.safeAreaInset) || {};
+    const ca = (t && t.contentSafeAreaInset) || {};
+    const root = document.documentElement;
+    ['top', 'right', 'bottom', 'left'].forEach((side) => {
+      const px = Math.max(0, Number(sa[side]) || 0) + Math.max(0, Number(ca[side]) || 0);
+      root.style.setProperty('--tg-safe-' + side, px + 'px');
+    });
+  }
+
+  function syncViewport() {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    document.documentElement.style.setProperty('--vvh', Math.round(vv.height) + 'px');
+  }
+
+  function nextOpenLevel() {
+    return LEVELS.find((L) => isUnlocked(L) && !isClosed(L.id)) || null;
+  }
+
+  function startParamRoute() {
+    const t = tgApp();
+    let raw = '';
+    try {
+      raw = String((t && t.initDataUnsafe && t.initDataUnsafe.start_param) || '');
+      if (!raw && typeof URLSearchParams === 'function') {
+        raw = new URLSearchParams(location.search).get('tgWebAppStartParam') || '';
+      }
+    } catch (err) { /* ignore */ }
+    if (!raw) return '';
+    const m = /^play_(\d+)$/.exec(raw);
+    if (m) {
+      const level = LEVEL_BY_ID.get(parseInt(m[1], 10));
+      if (level && isUnlocked(level)) return '#play/' + level.id;
+    }
+    if (raw === 'cases' || raw === 'archive') return '#' + raw;
+    return '';
+  }
+
+  function launchHash() {
+    if (!isTg()) return '#home';
+    const fromParam = startParamRoute();
+    if (fromParam) return fromParam;
+    const next = nextOpenLevel();
+    return next ? '#play/' + next.id : '#cases';
+  }
+
+  function onTgBack() {
+    if (modal) { closeModal(); return; }
+    if (currentRoute.name === 'play') { location.hash = '#cases'; return; }
+    if (currentRoute.name === 'cases' || currentRoute.name === 'archive') { location.hash = '#home'; return; }
+    const t = tgApp();
+    try { if (t && t.BackButton && typeof t.BackButton.hide === 'function') t.BackButton.hide(); } catch (err) { /* ignore */ }
+  }
+
+  function onTgMain() {
+    if (modal) return;
+    if (currentRoute.name !== 'home' && currentRoute.name !== 'cases') return;
+    const next = nextOpenLevel();
+    location.hash = next ? `#play/${next.id}` : '#archive';
+  }
+
+  function syncTgChrome() {
+    if (!isTg()) return;
+    const t = tgApp();
+    if (!t) return;
+    const route = currentRoute.name;
+    try {
+      if (t.BackButton && typeof t.BackButton.show === 'function') {
+        if (route === 'home' && !modal) {
+          if (typeof t.BackButton.hide === 'function') t.BackButton.hide();
+        } else {
+          t.BackButton.show();
+        }
+      }
+    } catch (err) { /* ignore */ }
+    try {
+      if (t.MainButton && typeof t.MainButton.show === 'function') {
+        const show = !modal && (route === 'home' || route === 'cases');
+        if (show) {
+          const next = nextOpenLevel();
+          let label = 'Дневник сыщика';
+          if (next) {
+            const res = state.results[next.id];
+            const att = state.attempts[next.id];
+            label = res ? 'Сделать вывод' : (att && att.placed.length ? `Продолжить · дело № ${next.id}` : 'Начать расследование');
+          }
+          if (typeof t.MainButton.setText === 'function') t.MainButton.setText(label);
+          if (typeof t.MainButton.setParams === 'function') t.MainButton.setParams({ color: '#c9a154', text_color: '#2b1b12', is_active: true, is_visible: true });
+          t.MainButton.show();
+        } else if (typeof t.MainButton.hide === 'function') {
+          t.MainButton.hide();
+        }
+      }
+    } catch (err) { /* ignore */ }
+    try {
+      if (tgVer('7.7')) {
+        if (route === 'play' || modal) {
+          if (typeof t.disableVerticalSwipes === 'function') t.disableVerticalSwipes();
+        } else if (typeof t.enableVerticalSwipes === 'function') {
+          t.enableVerticalSwipes();
+        }
+      }
+    } catch (err) { /* ignore */ }
+    try {
+      if (tgVer('6.2')) {
+        const round = route === 'play' && play && play.mode === 'active';
+        if (round) {
+          if (typeof t.enableClosingConfirmation === 'function') t.enableClosingConfirmation();
+        } else if (typeof t.disableClosingConfirmation === 'function') {
+          t.disableClosingConfirmation();
+        }
+      }
+    } catch (err) { /* ignore */ }
+  }
+
   function tgInit() {
     if (!isTg()) return;
     const t = tgApp();
+    document.documentElement.classList.add('is-tg');
     try {
       t.ready();
       t.expand();
       if (typeof t.setHeaderColor === 'function') t.setHeaderColor('#111a19');
       if (typeof t.setBackgroundColor === 'function') t.setBackgroundColor('#111817');
-      if (typeof t.disableVerticalSwipes === 'function') t.disableVerticalSwipes();
+      tgSafeArea();
+      tgApplyTheme();
+      syncViewport();
+      if (typeof t.onEvent === 'function') {
+        t.onEvent('themeChanged', tgApplyTheme);
+        t.onEvent('safeAreaChanged', tgSafeArea);
+        t.onEvent('contentSafeAreaChanged', tgSafeArea);
+        t.onEvent('fullscreenChanged', updateFsButtons);
+        t.onEvent('viewportChanged', syncViewport);
+      }
       if (t.BackButton && typeof t.BackButton.onClick === 'function') t.BackButton.onClick(onTgBack);
+      if (t.MainButton && typeof t.MainButton.onClick === 'function') t.MainButton.onClick(onTgMain);
+      ensureTgFullscreen();
     } catch (err) { /* старые версии Telegram */ }
-  }
-
-  function onTgBack() {
-    if (modal) { closeModal(); return; }
-    if (currentRoute.name !== 'home') {
-      location.hash = '#home';
-      return;
-    }
-    syncTgBack();
-  }
-
-  function syncTgBack() {
-    if (!isTg()) return;
-    const t = tgApp();
-    if (!t || !t.BackButton || typeof t.BackButton.show !== 'function') return;
-    try {
-      const show = !!modal || currentRoute.name !== 'home';
-      if (show) t.BackButton.show(); else t.BackButton.hide();
-    } catch (err) { /* ignore */ }
+    document.documentElement.classList.toggle('no-fs', !fullscreenAvailable());
+    updateFsButtons();
+    syncTgChrome();
   }
 
   const isClosed = (id) => !!(state.results[id] && state.results[id].deduction && state.results[id].deduction.correct);
@@ -244,16 +497,38 @@
     return isClosed(level.id - 1);
   }
   const secretsFoundCount = () => LEVELS.filter((L) => state.secrets[L.id]).length;
+  const bonusesFoundCount = () => BONUSES.filter((b) => state.bonuses[b.level]).length;
   const closedCount = () => LEVELS.filter((L) => isClosed(L.id)).length;
   const starsTotal = () => LEVELS.reduce((sum, L) => sum + (state.results[L.id] ? state.results[L.id].stars : 0), 0);
   const starsFor = (attempt) => {
+    const d = diffCfg();
     const penalty = (attempt.errors || 0) + (attempt.hints || 0);
-    return penalty <= 1 ? 3 : penalty <= 4 ? 2 : 1;
+    return penalty <= d.three ? 3 : penalty <= d.two ? 2 : 1;
   };
 
-  /* ─────────────── Звук ─────────────── */
+  /* ─────────────── Звук и музыка ─────────────── */
 
   let actx = null;
+  let audioNodes = null;
+  let noiseBuf = null;
+  const MUSIC = { timer: 0, step: 0, next: 0, on: false };
+
+  function midiHz(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+  function reduceMotion() {
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  function makeReverbIR(ctx, seconds, decay) {
+    const rate = ctx.sampleRate;
+    const len = Math.max(1, Math.floor(rate * seconds));
+    const buf = ctx.createBuffer(2, len, rate);
+    for (let ch = 0; ch < 2; ch += 1) {
+      const d = buf.getChannelData(ch);
+      for (let i = 0; i < len; i += 1) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+    }
+    return buf;
+  }
+
   function getAudio() {
     if (!state.sound) return null;
     try {
@@ -261,49 +536,378 @@
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return null;
         actx = new AC();
+        const master = actx.createGain();
+        master.gain.value = 0.9;
+        const comp = actx.createDynamicsCompressor();
+        comp.threshold.value = -18;
+        comp.knee.value = 22;
+        comp.ratio.value = 5;
+        comp.attack.value = 0.004;
+        comp.release.value = 0.22;
+        master.connect(comp).connect(actx.destination);
+
+        const conv = actx.createConvolver();
+        conv.buffer = makeReverbIR(actx, 2.1, 2.6);
+        const sfxBus = actx.createGain();
+        sfxBus.gain.value = 0.95;
+        sfxBus.connect(master);
+        const sfxWet = actx.createGain();
+        sfxWet.gain.value = 0.26;
+        sfxBus.connect(sfxWet).connect(conv);
+        conv.connect(master);
+
+        const mBus = actx.createGain();
+        mBus.gain.value = 0.42;
+        mBus.connect(master);
+        const mWet = actx.createGain();
+        mWet.gain.value = 0.42;
+        mBus.connect(mWet).connect(conv);
+
+        const nb = actx.createBuffer(1, Math.floor(actx.sampleRate * 1.2), actx.sampleRate);
+        const nd = nb.getChannelData(0);
+        for (let i = 0; i < nd.length; i += 1) nd[i] = Math.random() * 2 - 1;
+        noiseBuf = nb;
+        audioNodes = { master, sfxBus, musicBus: mBus };
       }
       if (actx.state === 'suspended') actx.resume();
       return actx;
     } catch (err) { return null; }
   }
-  function note(freq, at = 0, dur = 0.12, type = 'sine', vol = 0.05, freqEnd = null) {
+
+  function voice(freq, at = 0, dur = 0.15, opts = {}) {
     const c = getAudio();
-    if (!c) return;
+    if (!c || !audioNodes) return;
     try {
-      const t0 = c.currentTime + at;
-      const o = c.createOscillator();
+      const t0 = c.currentTime + Math.max(0, at);
+      const osc = c.createOscillator();
       const g = c.createGain();
-      o.type = type;
-      o.frequency.setValueAtTime(freq, t0);
-      if (freqEnd) o.frequency.exponentialRampToValueAtTime(freqEnd, t0 + dur);
+      osc.type = opts.type || 'sine';
+      osc.frequency.setValueAtTime(Math.max(20, freq), t0);
+      if (opts.freqEnd) osc.frequency.exponentialRampToValueAtTime(Math.max(20, opts.freqEnd), t0 + dur);
+      if (opts.detune) osc.detune.value = opts.detune;
+      const attack = Math.max(0.004, Math.min(dur * 0.45, opts.attack == null ? 0.012 : opts.attack));
+      const vol = Math.max(0.0003, opts.vol == null ? 0.05 : opts.vol);
       g.gain.setValueAtTime(0.0001, t0);
-      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(vol, t0 + attack);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-      o.connect(g).connect(c.destination);
-      o.start(t0);
-      o.stop(t0 + dur + 0.03);
+      let node = osc;
+      if (opts.filter) {
+        const f = c.createBiquadFilter();
+        f.type = 'lowpass';
+        f.frequency.setValueAtTime(opts.filter, t0);
+        if (opts.filterEnd) f.frequency.exponentialRampToValueAtTime(opts.filterEnd, t0 + dur);
+        f.Q.value = opts.q || 0.8;
+        node.connect(f);
+        node = f;
+      }
+      node.connect(g).connect(opts.bus === 'music' ? audioNodes.musicBus : audioNodes.sfxBus);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.05);
     } catch (err) { /* ignore */ }
   }
+
+  function noiseHit(at = 0, dur = 0.15, opts = {}) {
+    const c = getAudio();
+    if (!c || !noiseBuf || !audioNodes) return;
+    try {
+      const t0 = c.currentTime + Math.max(0, at);
+      const src = c.createBufferSource();
+      src.buffer = noiseBuf;
+      const f = c.createBiquadFilter();
+      f.type = opts.type || 'bandpass';
+      f.frequency.setValueAtTime(opts.freq || 1800, t0);
+      if (opts.freqEnd) f.frequency.exponentialRampToValueAtTime(opts.freqEnd, t0 + dur);
+      f.Q.value = opts.q || 1.2;
+      const g = c.createGain();
+      const vol = Math.max(0.0003, opts.vol == null ? 0.03 : opts.vol);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(vol, t0 + (opts.attack || 0.01));
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      src.connect(f).connect(g).connect(opts.bus === 'music' ? audioNodes.musicBus : audioNodes.sfxBus);
+      src.start(t0);
+      src.stop(t0 + dur + 0.03);
+    } catch (err) { /* ignore */ }
+  }
+
+  function bell(freq, at = 0, dur = 0.5, vol = 0.04, bus = 'sfx') {
+    voice(freq, at, dur, { type: 'sine', vol, bus, attack: 0.006 });
+    voice(freq * 2.01, at, dur * 0.72, { type: 'sine', vol: vol * 0.34, bus, attack: 0.004 });
+    voice(freq * 3.02, at, dur * 0.45, { type: 'sine', vol: vol * 0.13, bus, attack: 0.004 });
+  }
+
+  function pluck(freq, at = 0, dur = 0.3, vol = 0.04, bus = 'sfx', type = 'triangle') {
+    voice(freq, at, dur, {
+      type, vol, bus, attack: 0.005,
+      filter: Math.min(5200, freq * 6), filterEnd: Math.max(320, freq * 1.4), q: 1.1,
+    });
+  }
+
+  function pulseTone(freq, at, dur, vol, type = 'triangle', freqEnd = null) {
+    voice(freq, at, dur, { type, vol, freqEnd, attack: 0.006 });
+  }
+
   const sfx = {
-    click() { note(520, 0, 0.05, 'triangle', 0.028); tgHaptic('selection'); },
-    select() { note(660, 0, 0.07, 'sine', 0.034); note(880, 0.055, 0.08, 'sine', 0.028); tgHaptic('light'); },
-    place() { note(523, 0, 0.1, 'triangle', 0.05); note(784, 0.06, 0.14, 'triangle', 0.042); tgHaptic('medium'); },
-    boxDone() { [523, 659, 784, 1047].forEach((f, i) => note(f, i * 0.075, 0.16, 'triangle', 0.052)); tgHaptic('success'); },
-    error() { note(196, 0, 0.2, 'sawtooth', 0.028, 130); note(147, 0.02, 0.22, 'triangle', 0.032, 110); tgHaptic('error'); },
-    hint() { [880, 1175, 1568].forEach((f, i) => note(f, i * 0.07, 0.16, 'sine', 0.038)); tgHaptic('soft'); },
-    sniff() { note(320, 0, 0.11, 'sine', 0.05, 520); note(420, 0.12, 0.09, 'sine', 0.042, 620); note(360, 0.22, 0.14, 'sine', 0.04, 560); tgHaptic('soft'); },
-    secret() { [784, 988, 1175, 1568, 1976].forEach((f, i) => note(f, i * 0.085, 0.22, 'sine', 0.042)); tgHaptic('light'); },
+    click() {
+      pulseTone(540, 0, 0.06, 0.03, 'triangle');
+      noiseHit(0, 0.045, { freq: 2600, q: 2, vol: 0.012 });
+      tgHaptic('selection');
+    },
+    select() {
+      pulseTone(660, 0, 0.07, 0.034, 'sine');
+      pulseTone(990, 0.05, 0.09, 0.026, 'sine');
+      noiseHit(0.03, 0.05, { freq: 4200, q: 1.6, vol: 0.008 });
+      tgHaptic('light');
+    },
+    place(combo = 1) {
+      const shift = Math.min(7, Math.max(0, combo - 1)) * 2;
+      pluck(midiHz(72 + shift), 0, 0.22, 0.055);
+      pluck(midiHz(79 + shift), 0.045, 0.26, 0.04);
+      if (combo >= 2) bell(midiHz(84 + shift), 0.08, 0.42, 0.024);
+      if (combo >= 4) bell(midiHz(91 + shift), 0.14, 0.46, 0.018);
+      noiseHit(0, 0.05, { freq: 3400, q: 1.6, vol: 0.012 });
+      tgHaptic('medium');
+    },
+    boxDone() {
+      [72, 76, 79, 84, 88].forEach((m, i) => bell(midiHz(m), i * 0.07, 0.55, 0.04));
+      [60, 64, 67, 72].forEach((m) => voice(midiHz(m), 0.26, 0.95, { type: 'triangle', vol: 0.028, attack: 0.06 }));
+      noiseHit(0.2, 0.55, { freq: 5200, q: 0.9, vol: 0.014 });
+      tgHaptic('success');
+    },
+    error() {
+      voice(185, 0, 0.22, { type: 'sawtooth', vol: 0.032, freqEnd: 120, filter: 950, filterEnd: 360, attack: 0.005 });
+      voice(138, 0.03, 0.24, { type: 'triangle', vol: 0.038, freqEnd: 100, attack: 0.006 });
+      noiseHit(0, 0.12, { freq: 420, q: 0.8, vol: 0.024 });
+      tgHaptic('error');
+    },
+    verdictWrong() {
+      pluck(midiHz(64), 0, 0.18, 0.035, 'sfx', 'triangle');
+      pluck(midiHz(60), 0.09, 0.22, 0.032, 'sfx', 'triangle');
+      noiseHit(0, 0.08, { freq: 520, q: 0.9, vol: 0.018 });
+      tgHaptic('error');
+    },
+    hint() {
+      [84, 88, 91, 96].forEach((m, i) => bell(midiHz(m), i * 0.065, 0.48, 0.03));
+      noiseHit(0, 0.35, { freq: 6000, freqEnd: 9000, q: 0.7, vol: 0.011 });
+      tgHaptic('soft');
+    },
+    sniff() {
+      noiseHit(0, 0.08, { freq: 900, freqEnd: 1500, q: 1.4, vol: 0.05 });
+      noiseHit(0.13, 0.09, { freq: 1100, freqEnd: 1900, q: 1.4, vol: 0.045 });
+      voice(420, 0.26, 0.15, { type: 'sine', vol: 0.03, freqEnd: 720 });
+      tgHaptic('soft');
+    },
+    secret() {
+      [79, 84, 88, 91, 96, 100].forEach((m, i) => bell(midiHz(m), i * 0.075, 0.65, 0.032));
+      noiseHit(0.1, 0.7, { freq: 4200, freqEnd: 7800, q: 0.8, vol: 0.015 });
+      tgHaptic('light');
+    },
     complete() {
-      [392, 523, 659, 784, 1047].forEach((f, i) => note(f, i * 0.11, 0.24, 'triangle', 0.05));
-      [523, 659, 784].forEach((f) => note(f, 0.62, 0.55, 'sine', 0.03));
+      [67, 72, 76, 79, 84, 88].forEach((m, i) => pluck(midiHz(m), i * 0.095, 0.48, 0.048));
+      [72, 76, 79].forEach((m) => voice(midiHz(m), 0.62, 1.3, { type: 'sine', vol: 0.03, attack: 0.08 }));
+      bell(midiHz(84), 0.72, 1.0, 0.034);
+      noiseHit(0.55, 0.8, { freq: 5600, q: 0.7, vol: 0.012 });
       tgHaptic('success');
     },
     win() {
-      [523, 659, 784, 1047].forEach((f, i) => note(f, i * 0.1, 0.22, 'triangle', 0.048));
-      [523, 659, 784, 1047].forEach((f) => note(f, 0.46, 0.6, 'sine', 0.03));
+      [60, 64, 67, 72].forEach((m, i) => pluck(midiHz(m), i * 0.08, 0.5, 0.044));
+      [67, 72, 76, 79, 84, 88].forEach((m, i) => bell(midiHz(m), 0.3 + i * 0.08, 0.85, 0.036));
+      [60, 64, 67, 72, 76].forEach((m) => voice(midiHz(m), 0.7, 1.5, { type: 'triangle', vol: 0.026, attack: 0.1 }));
+      noiseHit(0.5, 0.9, { freq: 6200, q: 0.7, vol: 0.013 });
       tgHaptic('success');
     },
+    gift() {
+      bell(midiHz(76), 0, 0.55, 0.04);
+      bell(midiHz(81), 0.09, 0.55, 0.036);
+      bell(midiHz(88), 0.18, 0.72, 0.032);
+      pluck(midiHz(72), 0, 0.4, 0.04);
+      pluck(midiHz(79), 0.08, 0.45, 0.035);
+      noiseHit(0.1, 0.5, { freq: 4200, freqEnd: 7600, q: 0.8, vol: 0.014 });
+      tgHaptic('success');
+    },
+    star(i = 0) { bell(midiHz(86 + i * 4), 0, 0.5, 0.028); },
+    modal(isOpen = true) {
+      if (isOpen) noiseHit(0, 0.28, { freq: 500, freqEnd: 1600, q: 0.8, vol: 0.016 });
+      else noiseHit(0, 0.22, { freq: 1400, freqEnd: 480, q: 0.8, vol: 0.013 });
+    },
+    page() {
+      noiseHit(0, 0.3, { freq: 700, freqEnd: 1900, q: 0.9, vol: 0.011 });
+      pluck(midiHz(67), 0.02, 0.3, 0.02);
+      pluck(midiHz(74), 0.09, 0.35, 0.016);
+    },
+    start() {
+      [64, 67, 71, 74].forEach((m, i) => pluck(midiHz(m), i * 0.06, 0.42, 0.03));
+      noiseHit(0, 0.3, { freq: 3200, q: 0.8, vol: 0.008 });
+    },
   };
+
+  /* ─────────────── Фоновая музыка (уютный вальс-детектив) ─────────────── */
+
+  const MUSIC_PROG = [
+    { bass: 50, chord: [50, 53, 57, 62] }, // Dm
+    { bass: 46, chord: [46, 50, 53, 58] }, // Bb
+    { bass: 41, chord: [41, 45, 48, 53] }, // F
+    { bass: 48, chord: [48, 52, 55, 60] }, // C
+    { bass: 50, chord: [50, 53, 57, 62] }, // Dm
+    { bass: 43, chord: [43, 46, 50, 55] }, // Gm
+    { bass: 45, chord: [45, 49, 52, 57] }, // A
+    { bass: 50, chord: [50, 53, 57, 62] }, // Dm
+  ];
+  const MUSIC_ARP = [0, 2, 1, 3, 4, 2, 3, 1];
+  const MUSIC_STEP = 0.34;
+
+  function scheduleMusicStep(step, at) {
+    const bar = MUSIC_PROG[Math.floor(step / 8) % MUSIC_PROG.length];
+    const inBar = step % 8;
+    if (inBar === 0) {
+      bar.chord.forEach((m) => voice(midiHz(m), at, 3.2, { type: 'sine', vol: 0.02, attack: 0.6, bus: 'music' }));
+      voice(midiHz(bar.bass - 12), at, 2.9, { type: 'sine', vol: 0.065, attack: 0.08, bus: 'music' });
+      voice(midiHz(bar.bass) * 0.5, at, 2.4, { type: 'triangle', vol: 0.024, attack: 0.06, bus: 'music', filter: 620 });
+    }
+    if (inBar === 4) {
+      voice(midiHz(bar.bass - 5), at, 1.5, { type: 'sine', vol: 0.042, attack: 0.06, bus: 'music' });
+    }
+    if (inBar !== 6) {
+      const arp = [bar.chord[0] + 12, bar.chord[1] + 12, bar.chord[2] + 12, bar.chord[3] + 12, bar.chord[0] + 24, bar.chord[1] + 24];
+      const m = arp[MUSIC_ARP[inBar] % arp.length];
+      const vel = inBar === 0 ? 0.032 : inBar === 4 ? 0.027 : 0.019;
+      pluck(midiHz(m), at, 0.6, vel, 'music');
+      if (inBar === 0) bell(midiHz(m + 12), at + 0.02, 0.65, 0.011, 'music');
+    }
+    if (inBar === 5 && step % 16 === 5) bell(midiHz(bar.chord[2] + 24), at, 0.95, 0.016, 'music');
+    if (inBar === 2 && step % 32 === 18) bell(midiHz(bar.chord[1] + 24), at, 0.85, 0.013, 'music');
+  }
+
+  function musicTick() {
+    if (!MUSIC.on) return;
+    const c = getAudio();
+    if (!c) return;
+    if (document.hidden) { MUSIC.next = c.currentTime + 0.15; return; }
+    const now = c.currentTime;
+    if (MUSIC.next < now - 0.05) MUSIC.next = now + 0.06;
+    let offset = Math.max(0, MUSIC.next - now);
+    while (MUSIC.next < now + 0.55) {
+      scheduleMusicStep(MUSIC.step, offset);
+      MUSIC.step = (MUSIC.step + 1) % (MUSIC_PROG.length * 8);
+      MUSIC.next += MUSIC_STEP;
+      offset += MUSIC_STEP;
+    }
+  }
+
+  function startMusic() {
+    if (!state.sound || MUSIC.on) return;
+    const c = getAudio();
+    if (!c) return;
+    try { if (audioNodes && audioNodes.musicBus) audioNodes.musicBus.gain.setTargetAtTime(0.42, c.currentTime, 0.5); } catch (err) { /* ignore */ }
+    MUSIC.on = true;
+    MUSIC.step = 0;
+    MUSIC.next = c.currentTime + 0.25;
+    clearInterval(MUSIC.timer);
+    MUSIC.timer = setInterval(musicTick, 180);
+    musicTick();
+  }
+
+  function stopMusic() {
+    MUSIC.on = false;
+    clearInterval(MUSIC.timer);
+    MUSIC.timer = 0;
+    if (actx && audioNodes && audioNodes.musicBus) {
+      try { audioNodes.musicBus.gain.setTargetAtTime(0.0001, actx.currentTime, 0.1); } catch (err) { /* ignore */ }
+    }
+  }
+
+  function ensureMusic() {
+    if (!state.sound || MUSIC.on || document.hidden) return;
+    startMusic();
+  }
+
+  function unlockAudio() {
+    ensureTgFullscreen();
+    if (!state.sound) return;
+    getAudio();
+    ensureMusic();
+  }
+
+  /* ─────────────── Визуальные эффекты ─────────────── */
+
+  function fxRoot() {
+    let root = document.getElementById('fx-root');
+    if (!root) {
+      root = document.createElement('div');
+      root.id = 'fx-root';
+      root.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(root);
+    }
+    return root;
+  }
+
+  function fxBurstAt(x, y, colors, count = 8, spread = 42) {
+    if (reduceMotion()) return;
+    const root = fxRoot();
+    for (let i = 0; i < count; i += 1) {
+      const s = document.createElement('span');
+      s.className = 'fx-spark';
+      const ang = (Math.PI * 2 * i) / count + Math.random() * 0.6;
+      const dist = spread * (0.55 + Math.random() * 0.7);
+      s.style.left = x.toFixed(1) + 'px';
+      s.style.top = y.toFixed(1) + 'px';
+      s.style.setProperty('--dx', (Math.cos(ang) * dist).toFixed(0) + 'px');
+      s.style.setProperty('--dy', (Math.sin(ang) * dist - 10).toFixed(0) + 'px');
+      s.style.setProperty('--c', colors[i % colors.length]);
+      s.style.setProperty('--sz', (4 + Math.random() * 5).toFixed(1) + 'px');
+      s.style.animationDelay = (Math.random() * 0.06).toFixed(2) + 's';
+      root.appendChild(s);
+      setTimeout(() => s.remove(), 1000);
+    }
+  }
+
+  function fxFloatText(x, y, text) {
+    if (reduceMotion()) return;
+    const el = document.createElement('span');
+    el.className = 'fx-float';
+    el.textContent = text;
+    el.style.left = x.toFixed(1) + 'px';
+    el.style.top = y.toFixed(1) + 'px';
+    fxRoot().appendChild(el);
+    setTimeout(() => el.remove(), 1000);
+  }
+
+  function fxConfetti(count = 40) {
+    if (reduceMotion()) return;
+    const root = fxRoot();
+    const colors = ['#e8c583', '#c7974c', '#8d3140', '#2f6a54', '#bfe6ef', '#fbf4e6', '#e9bfd2'];
+    for (let i = 0; i < count; i += 1) {
+      const p = document.createElement('span');
+      p.className = 'fx-confetti' + (i % 4 === 0 ? ' is-round' : '');
+      p.style.left = (Math.random() * 100).toFixed(1) + 'vw';
+      p.style.setProperty('--c', colors[i % colors.length]);
+      p.style.setProperty('--dur', (2.1 + Math.random() * 1.4).toFixed(2) + 's');
+      p.style.setProperty('--delay', (Math.random() * 0.35).toFixed(2) + 's');
+      p.style.setProperty('--drift', (Math.random() * 160 - 80).toFixed(0) + 'px');
+      p.style.setProperty('--rot', (Math.random() * 900 - 450).toFixed(0) + 'deg');
+      root.appendChild(p);
+      setTimeout(() => p.remove(), 4000);
+    }
+  }
+
+  function stageScan(cool = false) {
+    if (!play || !play.stage || reduceMotion()) return;
+    const el = document.createElement('div');
+    el.className = 'stage-scan' + (cool ? ' is-cool' : '');
+    play.stage.appendChild(el);
+    setTimeout(() => el.remove(), 950);
+  }
+
+  function showCombo(n) {
+    if (!play || n < 2) return;
+    const el = document.getElementById('combo-pop');
+    if (!el) return;
+    el.textContent = `Серия ×${n}`;
+    el.classList.remove('is-show');
+    void el.offsetWidth;
+    el.classList.add('is-show');
+    clearTimeout(play.comboTimer);
+    play.comboTimer = setTimeout(() => { if (el.isConnected) el.classList.remove('is-show'); }, 1250);
+  }
 
   /* ─────────────── Тосты ─────────────── */
 
@@ -349,6 +953,7 @@
     if (!modal) return;
     const m = modal;
     modal = null;
+    sfx.modal(false);
     const root = document.getElementById('modal-root');
     m.backdrop.classList.remove('is-visible');
     const finish = () => {
@@ -361,7 +966,7 @@
         try { pf.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
       }
       if (typeof m.onClose === 'function') m.onClose();
-      syncTgBack();
+      syncTgChrome();
     };
     if (immediate) finish();
     else modalCloseTimer = setTimeout(finish, 215);
@@ -394,7 +999,8 @@
       const af = dialog.querySelector('[data-autofocus]');
       try { (af || dialog).focus({ preventScroll: true }); } catch (err) { /* ignore */ }
     });
-    syncTgBack();
+    syncTgChrome();
+    sfx.modal(true);
   }
 
   function trapFocus(e) {
@@ -435,10 +1041,10 @@
     const steps = [
       ['Найдите предметы', 'В комнате спрятаны 16 вещей: они перемешаны с мебелью, книгами и чашками. Присматривайтесь к столам, полкам и тёмным углам.'],
       ['Разложите по коробкам', 'Нажмите на предмет, затем на подходящую коробку — или перетащите его мышью. Ошиблись коробкой? Мы подскажем правильную категорию.'],
-      ['Зовите Кузю', 'Раз за попытку демон обнюхает комнату и подсветит один предмет бесплатно. Кнопка «Подсказка» работает трижды, но каждая подсказка влияет на звёзды.'],
-      ['Ищите тайники', 'В каждой комнате мерцает звёздочка. Найдите её — и в дневник сыщика попадёт новая находка Кузи.'],
+      ['Зовите Кузю', 'В каждом деле Кузя берёт след до 3 раз: обнюхает комнату и подсветит один предмет. Каждые 4 минуты запас пополняется на один нюх. Когда Кузя устал, он смешно откажет и покажет, сколько ждать.'],
+      ['Ищите тайники и следы', 'В каждой комнате мерцает звёздочка с находкой Кузи. А в двадцати делах рыжая Сея и чёрная Фрида из семьи Дьяченко оставили кошачьи следы: по подсказке найдите лапку и получите подарок от создателя игры.'],
       ['Сделайте вывод', 'Когда комната убрана, ответьте на вопрос по делу. Верный вывод закрывает дело и открывает следующее, а неверные версии можно отбрасывать без ограничений.'],
-      ['Собирайте звёзды', 'До одной ошибки или подсказки — три звезды, до четырёх — две, иначе одна. Лучший результат сохраняется при переигровке.'],
+      ['Собирайте звёзды', 'Число подсказок и строгость звёзд зависят от сложности в настройках. Лучший результат сохраняется при переигровке.'],
     ];
     const html = `
       <div class="modal-head">
@@ -452,12 +1058,77 @@
         <div class="help-steps">
           ${steps.map((s, i) => `<div class="help-step"><span class="help-num">${i + 1}</span><div><h4>${s[0]}</h4><p>${s[1]}</p></div></div>`).join('')}
         </div>
-        <p class="help-foot"><b>Сохранение.</b> Звёзды, находки и незавершённые попытки хранятся в этом браузере. Закрыть комнату снова или переиграть дело можно в любой момент.</p>
+        <p class="help-foot"><b>Сохранение.</b> В Telegram прогресс привязан к вашему ID и синхронизируется через облако Telegram — играть можно с любого устройства. В браузере звёзды, находки, кошачьи подарки и незавершённые попытки хранятся локально.</p>
         <div class="help-actions">
           <button class="btn btn-primary" type="button" data-action="close-modal" data-autofocus>Понятно</button>
         </div>
       </div>`;
     openModal(html, { className: 'is-help', labelledBy: 'help-title' });
+  }
+
+  function toggleRowHTML(action, on, label, sub, icon) {
+    return `<button class="toggle-row${on ? ' is-on' : ''}" type="button" data-action="${action}" role="switch" aria-checked="${on}">
+      <span class="toggle-ico" aria-hidden="true">${icon}</span>
+      <span class="toggle-body"><b>${label}</b><small>${sub}</small></span>
+      <span class="switch" aria-hidden="true"><i></i></span>
+    </button>`;
+  }
+
+  function settingsHTML() {
+    const cur = diffCfg().id;
+    const opts = Object.values(DIFFICULTIES).map((d) => `<button class="diff-opt${d.id === cur ? ' is-active' : ''}" type="button" data-action="set-difficulty" data-diff="${d.id}" aria-pressed="${d.id === cur}">
+      <span class="diff-radio" aria-hidden="true">${d.id === cur ? UI.check : ''}</span>
+      <span class="diff-body"><span class="diff-name">${d.name}<em>${d.tag}</em></span><span class="diff-desc">${d.desc}</span></span>
+    </button>`).join('');
+    const fsOn = tgIsFullscreen() || !!fsElement();
+    const rows = [
+      toggleRowHTML('toggle-sound', state.sound, 'Звук и музыка',
+        state.sound ? 'Тихие эффекты и фоновая мелодия' : 'Выключено — нажмите, чтобы включить',
+        state.sound ? UI.soundOn : UI.soundOff),
+      isTg() ? toggleRowHTML('toggle-vibration', state.vibration !== false, 'Вибрация', 'Лёгкий отклик при выборе и находках', UI.paw) : '',
+      !isTg() && fullscreenAvailable() ? toggleRowHTML('toggle-fullscreen', fsOn, 'Во весь экран', fsOn ? 'Игра занимает весь экран' : 'Развернуть на весь экран', UI.fullscreen) : '',
+    ].join('');
+    return `
+      <div class="modal-head">
+        <div>
+          <span class="modal-kicker">Игра</span>
+          <h2 class="modal-title" id="settings-title">Настройки</h2>
+        </div>
+        <button class="modal-x" type="button" data-action="close-modal" aria-label="Закрыть">${UI.close}</button>
+      </div>
+      <div class="modal-scroll">
+        <h3 class="set-title">Звук и отклик</h3>
+        <div class="toggle-list">${rows}</div>
+        <h3 class="set-title">Сложность</h3>
+        <p class="settings-lead">Сложность меняет размер предметов, запас подсказок и строгость звёзд. Её можно сменить в любой момент — новые правила применятся сразу.</p>
+        <div class="diff-list" role="group" aria-label="Уровень сложности">${opts}</div>
+        <p class="help-foot" id="diff-now"><b>Сейчас:</b> ${diffCfg().name} · ${diffCfg().tag.toLowerCase()}. Кузя в любом режиме берёт след до 3 раз за дело, каждые 4 минуты запас пополняется на один нюх.</p>
+        <div class="help-actions">
+          <button class="btn btn-primary" type="button" data-action="close-modal" data-autofocus>Готово</button>
+        </div>
+      </div>`;
+  }
+
+  function openSettings() {
+    openModal(settingsHTML(), { className: 'is-settings', labelledBy: 'settings-title' });
+  }
+
+  function setDifficulty(id) {
+    if (!DIFFICULTIES[id] || state.difficulty === id) return;
+    state.difficulty = id;
+    save();
+    sfx.select();
+    $$('.diff-opt').forEach((b) => {
+      const on = b.dataset.diff === id;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-pressed', String(on));
+      const rad = b.querySelector('.diff-radio');
+      if (rad) rad.innerHTML = on ? UI.check : '';
+    });
+    const now = document.getElementById('diff-now');
+    if (now) now.innerHTML = `<b>Сейчас:</b> ${diffCfg().name} · ${diffCfg().tag.toLowerCase()}. Кузя в любом режиме берёт след до 3 раз за дело, каждые 4 минуты запас пополняется на один нюх.`;
+    toast(`Сложность: ${diffCfg().name}`, 'good');
+    if (play && play.stage) { sizeStage(play.stage); renderTrayFoot(); }
   }
 
   function openConfirmReset() {
@@ -468,7 +1139,7 @@
       </div>
       <div class="confirm-box">
         <h2 id="confirm-title">Сбросить прогресс?</h2>
-        <p>Все звёзды, закрытые дела, находки Кузи и незавершённые попытки исчезнут. Вернуть их будет нельзя.</p>
+        <p>Все звёзды, закрытые дела, находки Кузи, кошачьи подарки и незавершённые попытки исчезнут. Вернуть их будет нельзя.</p>
         <div class="confirm-actions">
           <button class="btn btn-ghost" type="button" data-action="close-modal" data-autofocus>Отмена</button>
           <button class="btn btn-primary" type="button" data-action="confirm-reset">Сбросить всё</button>
@@ -556,6 +1227,11 @@
     clearToasts();
     const html = completionHTML(level, result, animateStars, prevStars);
     openModal(html, { className: 'is-wide', labelledBy: 'complete-title', instant: !!modal });
+    if (animateStars && result.stars > (prevStars || 0)) {
+      for (let i = prevStars || 0; i < result.stars; i += 1) {
+        setTimeout(() => { if (state.sound) sfx.star(i); }, 140 + (i - (prevStars || 0)) * 170);
+      }
+    }
   }
 
   function handleVerdict(idx, btn) {
@@ -572,6 +1248,7 @@
       save();
       play.result = result;
       sfx.win();
+      fxConfetti(64);
       const noteEl = $('.play-progress-note');
       if (noteEl) noteEl.innerHTML = `${starSvg(true)} Дело закрыто · ${result.stars} из 3`;
       openCompletion(false);
@@ -579,7 +1256,7 @@
       return;
     }
     save();
-    sfx.error();
+    sfx.verdictWrong();
     btn.classList.add('is-wrong');
     btn.disabled = true;
     const why = v.options[idx] && v.options[idx].why;
@@ -602,8 +1279,10 @@
 
   function confirmReset() {
     const sound = state.sound;
+    const vibration = state.vibration !== false;
     state = freshState();
     state.sound = sound;
+    state.vibration = vibration;
     save();
     sfx.click();
     clearModalDOM();
@@ -615,9 +1294,12 @@
   /* ─────────────── Разметка: шапка, подвал, главная ─────────────── */
 
   function footerHTML(light) {
+    const saved = isTg() && tgUid()
+      ? 'Прогресс привязан к вашему Telegram ID и синхронизируется между устройствами.'
+      : 'Прогресс хранится только в вашем браузере.';
     return `<footer class="site-footer${light ? ' is-light' : ''}">
       <p style="margin:0 0 4px">Граф Аверин · Уютные дела — любительская игра по мотивам романа Виктора Дашкевича.</p>
-      <p style="margin:0;opacity:.8">Прогресс хранится только в вашем браузере.</p>
+      <p style="margin:0;opacity:.8">${saved}</p>
     </footer>`;
   }
 
@@ -635,7 +1317,12 @@
           ${nav('archive', 'Дневник', UI.book)}
         </nav>
         <div class="header-tools">
-          <button class="sound-btn" type="button" data-action="toggle-sound" aria-pressed="${state.sound}" aria-label="${state.sound ? 'Выключить звук' : 'Включить звук'}" title="Звук">
+          <span class="music-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <button class="fs-btn" type="button" data-action="toggle-fullscreen" data-fs="off" aria-pressed="false" aria-label="Открыть во весь экран" title="Во весь экран">
+            <span class="fs-enter">${UI.fullscreen}</span><span class="fs-exit">${UI.fullscreenExit}</span>
+          </button>
+          <button class="settings-btn" type="button" data-action="open-settings" aria-label="Настройки игры" title="Настройки игры">${UI.settings}</button>
+          <button class="sound-btn" type="button" data-action="toggle-sound" aria-pressed="${state.sound}" aria-label="${state.sound ? 'Выключить звук' : 'Включить звук'}" title="Звук и музыка">
             ${svgClass(UI.soundOn, 'is-on')}${svgClass(UI.soundOff, 'is-off')}
           </button>
         </div>
@@ -653,6 +1340,21 @@
     return { href: `#play/${next.id}`, label: 'Начать расследование' };
   }
 
+  function ambientHTML(kind) {
+    const dark = kind === 'home' || kind === 'cases';
+    const dust = [];
+    for (let i = 0; i < (dark ? 12 : 8); i++) {
+      const x = (i * 37 + 9) % 100, sz = 3 + (i % 4), d = (i * 53) % 20;
+      const du = dark ? 17 + (i * 5) % 12 : 20 + (i * 7) % 12;
+      const dx = (i % 2 ? 1 : -1) * (14 + (i * 9) % 30);
+      dust.push(`<span class="amb-dot" style="--x:${x}%;--s:${sz}px;--d:-${d}s;--du:${du}s;--dx:${dx}px"></span>`);
+    }
+    const shoot = dark
+      ? '<span class="amb-shoot" style="--x:52%;--y:7%;--du:11s;--d:-3s"></span><span class="amb-shoot" style="--x:74%;--y:22%;--du:17s;--d:-11s"></span>'
+      : '';
+    return `<div class="ambient" aria-hidden="true"><span class="amb a1"></span><span class="amb a2"></span><span class="amb a3"></span><span class="amb-beams"><span class="beam b1"></span><span class="beam b2"></span><span class="beam b3"></span></span><span class="amb-dust">${dust.join('')}</span>${shoot}</div>`;
+  }
+
   function homeHTML() {
     const cta = homeCta();
     const features = [
@@ -661,7 +1363,10 @@
       [UI.paw, 'Кузя-помощник', 'Раз за попытку демон обнюхает комнату и подсветит один предмет бесплатно. Ещё три подсказки — в запасе, но они влияют на звёзды.'],
       [UI.scales, 'Вывод сыщика', 'Убрать комнату мало: ответьте на вопрос по делу. Верный вывод закроет дело, откроет следующее и пополнит дневник цитатой из романа.'],
     ];
+    const stars = [[8, 16, 0, 3.2], [15, 74, 1.4, 2.7], [27, 34, 2.1, 3.8], [43, 11, 0.8, 2.9], [57, 66, 2.6, 3.4], [69, 21, 1.9, 3.0], [81, 49, 0.4, 3.6], [91, 79, 2.8, 2.6], [36, 89, 1.2, 3.3], [63, 87, 2.4, 2.5]];
     return `<div class="page page-home">
+      ${ambientHTML('home')}
+      <div class="home-stars" aria-hidden="true">${stars.map(([x, y, d, du]) => `<span style="left:${x}%;top:${y}%;--d:-${d}s;--du:${du}s"></span>`).join('')}</div>
       <section class="hero">
         <div class="hero-copy">
           <p class="eyebrow">Уютный детектив по мотивам «Графа Аверина»</p>
@@ -680,6 +1385,10 @@
           ${IS_IOS && !IS_STANDALONE && !isTg() ? `<p class="ios-tip">${UI.sparkle}<span>Хотите как приложение? Нажмите <b>«Поделиться»</b> → <b>«На экран „Домой“»</b> — игра появится на домашнем экране с иконкой и запустится во весь экран.</span></p>` : ''}
         </div>
         <div class="hero-art" aria-hidden="true">
+          <span class="hero-twinkle t1">${UI.sparkle}</span>
+          <span class="hero-twinkle t2">${UI.sparkle}</span>
+          <span class="hero-twinkle t3">${UI.sparkle}</span>
+          <span class="hero-twinkle t4">${UI.sparkle}</span>
           <div class="hero-frame"><img class="hero-cover" src="assets/cover.webp" alt="" fetchpriority="high"></div>
           <div class="hero-badge">${LEVELS.length} дел</div>
           <div class="chip-float c1">${iconSvg('magnifier')}</div>
@@ -691,7 +1400,7 @@
       </section>
       <section class="home-features" aria-label="Как устроена игра">
         <div class="feature-grid">
-          ${features.map((f) => `<div class="feature"><div class="feature-ico">${f[0]}</div><div><h3>${f[1]}</h3><p>${f[2]}</p></div></div>`).join('')}
+          ${features.map((f, i) => `<div class="feature"><span class="feature-step" aria-hidden="true">0${i + 1}</span><div class="feature-ico">${f[0]}</div><div><h3>${f[1]}</h3><p>${f[2]}</p></div></div>`).join('')}
         </div>
       </section>
       <section class="home-quote">
@@ -772,6 +1481,7 @@
     const closed = closedCount();
     const pct = Math.round((closed / LEVELS.length) * 100);
     return `<div class="page page-cases">
+      ${ambientHTML('cases')}
       <div class="cases">
         <div class="cases-head">
           <div>
@@ -785,6 +1495,7 @@
             <div class="progress-meta">
               <span>Звёзды: <b>${starsTotal()} / ${STARS_MAX}</b></span>
               <span>Находки Кузи: <b>${secretsFoundCount()} / ${LEVELS.length}</b></span>
+              <span>Подарки кошек: <b>${bonusesFoundCount()} / ${BONUSES.length}</b></span>
             </div>
           </div>
         </div>
@@ -827,6 +1538,35 @@
       </article>`;
     }).join('');
 
+    const bonusFound = bonusesFoundCount();
+    const bonusCards = BONUSES.map((b) => {
+      const L = LEVEL_BY_ID.get(b.level);
+      const art = BONUS_ART[b.cat] || '';
+      if (state.bonuses[b.level]) {
+        return `<article class="bonus-card is-found is-${b.cat}">
+          <div class="bonus-card-top"><span class="bonus-level">Дело № ${b.level}</span><span class="bonus-done">${UI.check} найден</span></div>
+          <div class="bonus-card-main">
+            <div class="bonus-portrait is-${b.cat} is-small">${art}</div>
+            <div>
+              <div class="bonus-cat-name">${catFull(b.cat)}</div>
+              <h3 class="bonus-gift-title">${b.gift}</h3>
+            </div>
+          </div>
+          <p class="bonus-story">${b.story}</p>
+          <div class="bonus-gift is-compact"><span class="bonus-gift-ico">${iconSvg(b.icon)}</span><p>${b.giftText}</p></div>
+          <div class="bonus-card-foot">${UI.paw} Подарок от создателя игры${L ? ' · ' + L.title : ''}</div>
+        </article>`;
+      }
+      return `<article class="bonus-card is-locked is-${b.cat}">
+        <div class="bonus-card-top"><span class="bonus-level">Дело № ${b.level}</span><span class="bonus-lock" aria-hidden="true">${UI.lock}</span></div>
+        <div class="bonus-locked-art">${art}</div>
+        <div class="bonus-cat-name">${catFull(b.cat)}</div>
+        <h3 class="bonus-gift-title is-locked">Подарок не найден</h3>
+        <p class="bonus-hint">${UI.paw}<span>${b.hint}</span></p>
+        <div class="bonus-card-foot">${L ? `Дело № ${b.level} · ${L.title}` : ''}</div>
+      </article>`;
+    }).join('');
+
     const verdictCards = LEVELS.map((L) => {
       const res = state.results[L.id];
       const v = L.verdict;
@@ -858,17 +1598,22 @@
     }).join('');
 
     return `<div class="page page-archive">
+      ${ambientHTML('archive')}
       <div class="archive">
         <div class="archive-head">
           <div>
             <p class="eyebrow" style="color:#8a6432">Дневник сыщика</p>
             <h1 class="archive-title">Записки о делах</h1>
-            <p class="archive-lead">Здесь остаются находки Кузи, верные выводы и цитаты из романа. Заглядывайте в тайники в комнатах, чтобы заполнить дневник до последней страницы.</p>
+            <p class="archive-lead">Здесь остаются находки Кузи, подарки кошек Сеи и Фриды из семьи Дьяченко, верные выводы и цитаты из романа. Заглядывайте в тайники и ищите кошачьи следы в комнатах, чтобы заполнить дневник до последней страницы.</p>
           </div>
           <div class="archive-stats">
             ${stats.map((s) => `<div class="archive-stat"><b>${s[0]}</b><span>${s[1]}</span></div>`).join('')}
           </div>
         </div>
+        <section class="archive-section" aria-label="Кошачьи подарки">
+          <div class="section-head"><h2>Подарки Сеи и Фриды</h2><p>Рыжая Сея и чёрная Фрида из семьи Дьяченко спрятали 20 следов с подсказками: ${bonusFound} из ${BONUSES.length} подарков найдено</p></div>
+          <div class="bonus-grid">${bonusCards}</div>
+        </section>
         <section class="archive-section" aria-label="Находки Кузи">
           <div class="section-head"><h2>Находки Кузи</h2><p>Тайники, спрятанные в комнатах: ${secrets} из ${LEVELS.length} найдено</p></div>
           <div class="lore-grid">${loreCards}</div>
@@ -905,13 +1650,23 @@
     </button>`;
   }
 
-  function activeFootHTML(attempt) {
-    const left = Math.max(0, 3 - attempt.hints);
-    const lamps = [0, 1, 2].map((i) => `<span class="lamp${i < left ? '' : ' is-off'}"></span>`).join('');
+  function activeFootHTML(attempt, level) {
+    const max = diffCfg().hints;
+    const left = Math.max(0, max - attempt.hints);
+    const lamps = Array.from({ length: max }, (_, i) => `<span class="lamp${i < left ? '' : ' is-off'}"></span>`).join('');
+    const sniff = sniffState(level.id, Date.now());
+    const empty = sniff.charges <= 0;
+    const sniffAria = empty
+      ? `Кузя отдыхает: сможет понюхать через ${fmtWait(sniff.nextAt - Date.now())}`
+      : `Кузя, понюхай: осталось ${sniff.charges} из ${SNIFF_MAX}, подсветит один предмет`;
     return `<button class="hint-btn" type="button" data-action="hint" ${left === 0 ? 'disabled' : ''} title="${left === 0 ? 'Подсказки на эту попытку закончились' : 'Подсветить один из оставшихся предметов'}">
       ${svgClass(UI.hint, 'hint-ico')}
       <span class="hint-label">${left === 0 ? 'Подсказки исчерпаны' : 'Подсказка'}</span>
       <span class="hint-lamps" aria-hidden="true">${lamps}</span>
+    </button>
+    <button class="cat-helper${empty ? ' is-empty' : ''}${sniff.charges === 1 ? ' is-low' : ''}" type="button" data-action="sniff" aria-label="${sniffAria}">
+      ${CAT_AVATAR}
+      <span class="cat-helper-text"><b id="sniff-title">${sniffTitle(sniff)}</b><small id="sniff-note">${sniffSub(sniff)}</small></span>
     </button>`;
   }
 
@@ -940,18 +1695,16 @@
     const placedSet = new Set(done ? level.items.map((it) => it.id) : attempt.placed);
     const placedCount = placedSet.size;
     const secretFound = !!state.secrets[level.id];
-    const kuziaUsed = !done && attempt.kuzia;
+    const bonus = BONUS_BY_LEVEL.get(level.id) || null;
+    const bonusFound = !!(bonus && state.bonuses[bonus.level]);
     const partShort = String(PARTS[level.part] || 'Часть').split(' · ')[0];
 
     const toolbar = done
       ? `<div class="pill is-done" id="pill">${UI.check} Комната убрана</div>`
-      : `<div class="pill" id="pill">Разобрано <b>${placedCount}</b> из ${level.items.length}</div>
-         <button class="cat-helper${kuziaUsed ? ' is-used' : ''}" type="button" data-action="sniff" ${kuziaUsed ? 'disabled' : ''} aria-label="Кузя, понюхай: бесплатно подсветить один оставшийся предмет">
-           ${CAT_AVATAR}
-           <span class="cat-helper-text"><b>Кузя, понюхай</b><small>${kuziaUsed ? 'след уже взят' : 'подсветит один предмет'}</small></span>
-         </button>`;
+      : `<div class="pill" id="pill">Разобрано <b>${placedCount}</b> из ${level.items.length}</div>`;
 
     return `<div class="page page-play">
+      ${ambientHTML('play')}
       <div class="play">
         <div class="play-top">
           <a class="back-link" href="#cases">${UI.arrowLeft} Все дела</a>
@@ -967,9 +1720,13 @@
               <div class="room-layer room-bg">${room.bg}</div>
               <div class="room-layer room-clutter">${room.clutter}</div>
               <div class="room-layer room-tidy">${room.tidy}</div>
+              <div class="room-fx" aria-hidden="true"><span class="room-glow"></span><span class="room-beam rb1"></span><span class="room-beam rb2"></span><span class="room-fog rf1"></span><span class="room-fog rf2"></span>${MOTES.map(([x, y, d, du], i) => `<span class="mote${i % 3 === 0 ? ' is-big' : ''}" style="left:${x}%;top:${y}%;--d:-${d}s;--du:${du}s"></span>`).join('')}</div>
               <div class="items-layer">${level.items.map((it) => itemMarkup(it, placedSet.has(it.id))).join('')}</div>
               <button class="secret${secretFound ? ' is-found' : ''}" type="button" data-action="secret" style="--x:${level.secret.x}%;--y:${level.secret.y}%" aria-label="${secretFound ? 'Тайник Кузи уже найден' : 'Тайник Кузи: мерцающая звёздочка'}"${secretFound ? ' disabled tabindex="-1"' : ''}>${UI.sparkle}</button>
+              ${bonus ? `<button class="cat-bonus is-${bonus.cat}${bonusFound ? ' is-found' : ''}" type="button" data-action="bonus" style="--x:${bonus.x}%;--y:${bonus.y}%" aria-label="${bonusFound ? `Подарок от ${catName(bonus.cat)} уже найден: ${bonus.gift}` : `Кошачий след: ${bonus.hint}`}" title="${bonusFound ? 'Открыть подарок и историю' : bonus.hint}">${UI.paw}</button>` : ''}
+              <div class="stage-progress" aria-hidden="true"><i id="stage-progress-fill" style="transform:scaleX(${done ? 1 : placedCount / level.items.length})"></i></div>
               <div class="stage-toolbar">${toolbar}</div>
+              <div class="combo-pop" id="combo-pop" aria-hidden="true"></div>
               <div class="stage-tip" id="stage-tip" role="status" aria-live="polite">${svgClass(CAT_AVATAR, 'tip-ico')}<span id="tip-text"></span></div>
             </div>
           </div>
@@ -982,7 +1739,7 @@
             <div class="boxes" role="group" aria-label="Коробки для предметов">
               ${level.categories.map((cat) => boxMarkup(cat, level, placedSet)).join('')}
             </div>
-            <div class="tray-foot" id="tray-foot">${done ? doneFootHTML(result) : activeFootHTML(attempt)}</div>
+            <div class="tray-foot" id="tray-foot">${done ? doneFootHTML(result) : activeFootHTML(attempt, level)}</div>
           </aside>
         </div>
       </div>
@@ -993,20 +1750,23 @@
 
   function sizeStage(stage) {
     const w = stage.clientWidth;
-    if (!w) return;
-    const iw = w < 560 ? Math.max(27, w * 0.086) : Math.min(64, Math.max(38, w * 0.064));
+    const h = stage.clientHeight;
+    if (!w || !h) return;
+    const factor = w < 560 ? 0.112 : 0.072;
+    const iw = Math.max(w < 560 ? 30 : 42, Math.min(w * factor, h * 0.145)) * diffCfg().item;
     stage.style.setProperty('--iw', iw.toFixed(1) + 'px');
   }
 
   function cleanupPlay() {
     if (drag) {
       if (drag.ghost) drag.ghost.remove();
-      if (drag.itemEl) drag.itemEl.classList.remove('is-dragging');
+      if (drag.itemEl) drag.itemEl.classList.remove('is-dragging', 'is-pressed');
       if (drag.over) drag.over.classList.remove('is-over');
       drag = null;
     }
     if (play) {
-      ['hintTimer', 'sniffTimer', 'tipTimer', 'completionTimer', 'firstTipTimer', 'autoTimer'].forEach((k) => clearTimeout(play[k]));
+      ['hintTimer', 'sniffTimer', 'tipTimer', 'completionTimer', 'firstTipTimer', 'autoTimer', 'comboTimer'].forEach((k) => clearTimeout(play[k]));
+      if (play.sniffTicker) clearInterval(play.sniffTicker);
       if (play.ro) { try { play.ro.disconnect(); } catch (err) { /* ignore */ } }
       if (play.onResize) window.removeEventListener('resize', play.onResize);
     }
@@ -1018,6 +1778,7 @@
     selectedId = null;
     const stage = $('.stage');
     if (!stage) return;
+    if (level && !state.attempts[level.id] && !state.results[level.id]) sfx.start();
 
     let attempt = state.attempts[level.id] || null;
     let result = state.results[level.id] || null;
@@ -1039,7 +1800,8 @@
       itemById: new Map(level.items.map((it) => [it.id, it])),
       catById: new Map(level.categories.map((c) => [c.id, c])),
       catItems: new Map(level.categories.map((c) => [c.id, level.items.filter((it) => it.cat === c.id)])),
-      hintTimer: 0, sniffTimer: 0, tipTimer: 0, completionTimer: 0, firstTipTimer: 0, autoTimer: 0,
+      hintTimer: 0, sniffTimer: 0, tipTimer: 0, completionTimer: 0, firstTipTimer: 0, autoTimer: 0, comboTimer: 0, sniffTicker: 0,
+      combo: 0, lastPlaceAt: 0,
       ro: null,
       onResize: null,
       prevStars: result ? result.stars : 0,
@@ -1056,10 +1818,15 @@
 
     if (mode === 'active') {
       if (attempt.placed.length >= level.items.length) { finishRoom(level); return; }
+      play.sniffTicker = setInterval(updateSniffUI, 1000);
       if (attempt.placed.length === 0 && attempt.errors === 0 && attempt.hints === 0 && !attempt.kuzia) {
+        const bonus = BONUS_BY_LEVEL.get(level.id);
+        const startTip = bonus && !state.bonuses[bonus.level]
+          ? `След ${catGen(bonus.cat)}: ${bonus.hint}`
+          : 'Нажмите на предмет, затем на коробку — или перетащите его.';
         play.firstTipTimer = setTimeout(() => {
           if (play && play.stage === stage && play.mode === 'active' && !modal) {
-            showTip('Нажмите на предмет, затем на коробку — или перетащите его.');
+            showTip(startTip);
           }
         }, 600);
       }
@@ -1091,13 +1858,33 @@
     const a = play.attempt;
     const pill = document.getElementById('pill');
     if (pill && !pill.classList.contains('is-done')) pill.innerHTML = `Разобрано <b>${a.placed.length}</b> из ${play.L.items.length}`;
+    const fill = document.getElementById('stage-progress-fill');
+    if (fill) fill.style.transform = `scaleX(${Math.min(1, a.placed.length / Math.max(1, play.L.items.length))})`;
   }
 
   function renderTrayFoot() {
     if (!play) return;
     const foot = document.getElementById('tray-foot');
     if (!foot) return;
-    foot.innerHTML = play.mode === 'done' ? doneFootHTML(play.result) : activeFootHTML(play.attempt);
+    foot.innerHTML = play.mode === 'done' ? doneFootHTML(play.result) : activeFootHTML(play.attempt, play.L);
+  }
+
+  function updateSniffUI() {
+    if (!play || play.mode !== 'active') return;
+    const btn = document.querySelector('.cat-helper');
+    if (!btn) return;
+    const st = sniffState(play.L.id, Date.now());
+    if (st.grew) save();
+    const empty = st.charges <= 0;
+    btn.classList.toggle('is-empty', empty);
+    btn.classList.toggle('is-low', st.charges === 1);
+    const title = btn.querySelector('#sniff-title');
+    const note = btn.querySelector('#sniff-note');
+    if (title) title.textContent = sniffTitle(st);
+    if (note) note.textContent = sniffSub(st);
+    btn.setAttribute('aria-label', empty
+      ? `Кузя отдыхает: сможет понюхать через ${fmtWait(st.nextAt - Date.now())}`
+      : `Кузя, понюхай: осталось ${st.charges} из ${SNIFF_MAX}, подсветит один предмет`);
   }
 
   function deselect() {
@@ -1136,16 +1923,18 @@
   function useHint() {
     if (!play || play.mode !== 'active') return;
     const a = play.attempt;
-    if (a.hints >= 3) return;
+    const hintsMax = diffCfg().hints;
+    if (a.hints >= hintsMax) return;
     const pool = unplacedEls();
     if (!pool.length) return;
     const fresh = pool.filter((el) => !el.classList.contains('is-sniffed'));
     const list = fresh.length ? fresh : pool;
     const target = pick(list);
-    a.hints = Math.min(3, a.hints + 1);
+    a.hints = Math.min(hintsMax, a.hints + 1);
     save();
     if (selectedId === target.dataset.id) deselect();
     markItemHint(target, 'is-hinted', 5200);
+    stageScan(false);
     const item = play.itemById.get(target.dataset.id);
     setHelper(`Подсказка: ${item.name.toLowerCase()} — в комнате, обведён тёплым пунктиром.`);
     showTip(`<b>Подсказка:</b> ${item.name} — ищите тёплое свечение.`);
@@ -1155,29 +1944,50 @@
 
   function useSniff() {
     if (!play || play.mode !== 'active') return;
-    const a = play.attempt;
-    if (a.kuzia) return;
     const pool = unplacedEls();
     if (!pool.length) return;
+    const now = Date.now();
+    const st = sniffState(play.L.id, now);
+    const btn = document.querySelector('.cat-helper');
+    if (st.charges <= 0) {
+      const wait = fmtWait(st.nextAt - now);
+      const line = pick(KUZIA_REFUSALS).replace('{time}', wait);
+      showTip(`<b>Кузя:</b> ${line}`, 4600);
+      setHelper(`Кузя отдыхает: ${line} Следующий нюх — через ${wait}.`);
+      toast(`Кузя отдыхает · ещё ${wait}`, 'bad');
+      sfx.error();
+      tgHaptic('error');
+      if (btn) {
+        btn.classList.remove('is-sniffing');
+        void btn.offsetWidth;
+        btn.classList.add('is-sniffing');
+        setTimeout(() => { if (btn.isConnected) btn.classList.remove('is-sniffing'); }, 1100);
+      }
+      return;
+    }
     const fresh = pool.filter((el) => !el.classList.contains('is-hinted'));
     const list = fresh.length ? fresh : pool;
     const target = pick(list);
-    a.kuzia = 1;
+    st.charges -= 1;
+    if (st.charges < SNIFF_MAX && !st.nextAt) st.nextAt = now + SNIFF_REGEN;
+    state.sniff[play.L.id] = { charges: st.charges, nextAt: st.nextAt };
+    play.attempt.kuzia = 1;
     save();
     if (selectedId === target.dataset.id) deselect();
-    const btn = play.stage.querySelector('.cat-helper');
     if (btn) {
-      btn.classList.add('is-used', 'is-sniffing');
-      btn.disabled = true;
-      btn.setAttribute('aria-label', 'Кузя уже взял след');
-      const small = btn.querySelector('small');
-      if (small) small.textContent = 'след уже взят';
+      btn.classList.add('is-sniffing');
       setTimeout(() => { if (btn.isConnected) btn.classList.remove('is-sniffing'); }, 1100);
     }
+    updateSniffUI();
     markItemHint(target, 'is-sniffed', 5200);
+    stageScan(true);
     const item = play.itemById.get(target.dataset.id);
-    setHelper(`Кузя обнюхал комнату и взял след: ${item.name.toLowerCase()} где-то рядом. Ищите голубое свечение.`);
-    showTip(`<b>Кузя принюхался:</b> ${item.name} — где-то здесь, рядом.`);
+    const left = st.charges;
+    const tail = left > 0
+      ? ` Осталось нюхов: ${left} из ${SNIFF_MAX}.`
+      : ` Это был последний нюх — следующий через ${fmtWait(st.nextAt - Date.now())}.`;
+    setHelper(`Кузя обнюхал комнату и взял след: ${item.name.toLowerCase()} где-то рядом. Ищите голубое свечение.${tail}`);
+    showTip(`<b>Кузя принюхался:</b> ${item.name} — где-то здесь, рядом.${tail}`);
     sfx.sniff();
   }
 
@@ -1235,6 +2045,9 @@
     const a = play.attempt;
     const catId = boxEl.dataset.cat;
     a.placed.push(item.id);
+    const now = performance.now();
+    play.combo = a.placed.length > 1 && now - (play.lastPlaceAt || 0) < 3600 ? (play.combo || 1) + 1 : 1;
+    play.lastPlaceAt = now;
     save();
 
     if (selectedId === item.id) deselect();
@@ -1255,18 +2068,29 @@
       slot.classList.add('is-pop');
     }
     flyGhostToSlot(ghost, slot);
+    showCombo(play.combo);
 
     const catItems = play.catItems.get(catId) || [];
     const done = catItems.every((it) => a.placed.includes(it.id));
+    const cat = play.catById.get(catId);
+    if (slot) {
+      const sr = slot.getBoundingClientRect();
+      const cx = sr.left + sr.width / 2;
+      const cy = sr.top + sr.height / 2;
+      fxBurstAt(cx, cy, [cat.color, '#ffe2a1', '#fff6e0'], 6 + Math.min(6, play.combo), 26);
+      fxFloatText(cx, sr.top + sr.height * 0.2, play.combo >= 2 ? `+1 · ×${play.combo}` : '+1');
+    }
     if (done && !boxEl.classList.contains('is-done')) {
       boxEl.classList.add('is-done');
-      boxEl.setAttribute('aria-label', `Коробка «${play.catById.get(catId).name}»: ${catItems.length} из ${catItems.length}`);
+      boxEl.setAttribute('aria-label', `Коробка «${cat.name}»: ${catItems.length} из ${catItems.length}`);
       sfx.boxDone();
-      if (a.placed.length < level.items.length) toast(`Коробка «${play.catById.get(catId).name}» заполнена.`, 'good');
+      const br = boxEl.getBoundingClientRect();
+      fxBurstAt(br.left + br.width / 2, br.top + br.height / 2, [cat.color, '#ffe2a1', '#c7974c', '#fff6e0'], 18, 64);
+      if (a.placed.length < level.items.length) toast(`Коробка «${cat.name}» заполнена.`, 'good');
     } else {
       const placedInBox = catItems.filter((it) => a.placed.includes(it.id)).length;
-      boxEl.setAttribute('aria-label', `Коробка «${play.catById.get(catId).name}»: ${placedInBox} из ${catItems.length}`);
-      sfx.place();
+      boxEl.setAttribute('aria-label', `Коробка «${cat.name}»: ${placedInBox} из ${catItems.length}`);
+      sfx.place(play.combo);
     }
 
     updatePillUI();
@@ -1280,6 +2104,12 @@
     const boxName = play.catById.get(boxEl.dataset.cat).name;
     const rightCat = play.catById.get(item.cat);
     sfx.error();
+    if (play.stage) {
+      play.stage.classList.remove('is-error');
+      void play.stage.offsetWidth;
+      play.stage.classList.add('is-error');
+      setTimeout(() => { if (play && play.stage) play.stage.classList.remove('is-error'); }, 540);
+    }
 
     boxEl.classList.remove('is-wrong');
     void boxEl.offsetWidth;
@@ -1348,18 +2178,76 @@
     if (toolbar) {
       toolbar.innerHTML = `<div class="pill is-done" id="pill">${UI.check} Комната убрана</div>`;
     }
+    const fill = document.getElementById('stage-progress-fill');
+    if (fill) fill.style.transform = 'scaleX(1)';
+    const combo = document.getElementById('combo-pop');
+    if (combo) combo.classList.remove('is-show');
     setHelper(level.cleanHelper);
     const noteEl = $('.play-progress-note');
     if (noteEl) noteEl.innerHTML = `${starSvg(true)} ${playNote(level, 'done', null, base)}`;
     renderTrayFoot();
+    syncTgChrome();
     sfx.complete();
     sparkBurst(stage, null, null, ['#ffe2a1', '#f3d28a', '#fff6e0', '#e9bfd2'], 20);
+    fxConfetti(30);
 
     play.completionTimer = setTimeout(() => {
       if (play && play.stage === stage && play.L.id === level.id && play.mode === 'done' && !modal) {
         openCompletion(play.animateStars, play.prevStars);
       }
     }, 1350);
+  }
+
+  function openBonusModal(level, bonus, isNew) {
+    const art = BONUS_ART[bonus.cat] || '';
+    const html = `
+      <div class="modal-head">
+        <span class="modal-kicker">Кошачий подарок · Дело № ${level.id}</span>
+        <button class="modal-x" type="button" data-action="close-modal" aria-label="Закрыть">${UI.close}</button>
+      </div>
+      <div class="bonus-modal">
+        <div class="bonus-portrait is-${bonus.cat}">${art}</div>
+        <span class="bonus-badge">${isNew ? 'Новый подарок' : 'Подарок'} от создателя игры</span>
+        <h2 id="bonus-title">${bonus.gift}</h2>
+        <p class="bonus-story">${bonus.story}</p>
+        <div class="bonus-gift">
+          <span class="bonus-gift-ico">${iconSvg(bonus.icon)}</span>
+          <div><b>${bonus.gift}</b><p>${bonus.giftText}</p></div>
+        </div>
+        <div class="bonus-sign"><b>${catFull(bonus.cat)}</b><span>${catSub(bonus.cat)}</span></div>
+        <div class="modal-actions">
+          <button class="btn btn-primary" type="button" data-action="close-modal" data-autofocus>Забрать подарок</button>
+        </div>
+      </div>`;
+    openModal(html, { className: 'is-bonus', labelledBy: 'bonus-title' });
+  }
+
+  function openBonus(btn) {
+    if (!play) return;
+    const level = play.L;
+    const bonus = BONUS_BY_LEVEL.get(level.id);
+    if (!bonus) return;
+    const first = !state.bonuses[bonus.level];
+    if (first) {
+      state.bonuses[bonus.level] = true;
+      save();
+      if (btn) {
+        btn.classList.add('is-found');
+        btn.title = 'Открыть подарок и историю';
+        btn.setAttribute('aria-label', `Подарок от ${catName(bonus.cat)} уже найден: ${bonus.gift}`);
+      }
+      sfx.gift();
+      fxConfetti(22);
+      if (play.stage) {
+        const sr = play.stage.getBoundingClientRect();
+        fxBurstAt(sr.left + sr.width * bonus.x / 100, sr.top + sr.height * bonus.y / 100,
+          bonus.cat === 'seya' ? ['#f3b25e', '#ffe2a1', '#fff6e0'] : ['#9a86e0', '#ffe2a1', '#d9d2ff'], 16, 58);
+      }
+      toast(`Подарок от ${catName(bonus.cat)}: «${bonus.gift}»`, 'good');
+    } else {
+      sfx.click();
+    }
+    openBonusModal(level, bonus, first);
   }
 
   function openSecret(btn) {
@@ -1374,6 +2262,10 @@
     btn.tabIndex = -1;
     sfx.secret();
     sparkBurst(play.stage, level.secret.x, level.secret.y, ['#ffe2a1', '#fff6e0', '#f3d28a', '#bfe6ef'], 14);
+    if (play.stage) {
+      const sr = play.stage.getBoundingClientRect();
+      fxBurstAt(sr.left + sr.width * level.secret.x / 100, sr.top + sr.height * level.secret.y / 100, ['#ffe2a1', '#fff6e0', '#bfe6ef'], 14, 54);
+    }
     openLore(level, () => {
       if (play && play.L.id === level.id && play.mode === 'done' && !modal) {
         play.autoTimer = setTimeout(() => {
@@ -1412,8 +2304,9 @@
     if (play.attempt.placed.includes(id)) return;
     if (!play.itemEls.has(id)) return;
     e.preventDefault();
+    itemEl.classList.add('is-pressed');
     drag = {
-      id, itemEl, pointerId: e.pointerId,
+      id, itemEl, pointerId: e.pointerId, pointerType: e.pointerType || 'mouse',
       startX: e.clientX, startY: e.clientY,
       active: false, ghost: null, over: null, w: 0, h: 0,
     };
@@ -1424,10 +2317,14 @@
     if (!drag || !play) return;
     deselect();
     const el = drag.itemEl;
+    el.classList.remove('is-pressed');
+    const touch = drag.pointerType !== 'mouse';
     const w = el.offsetWidth || 56;
     const h = el.offsetHeight || 56;
     drag.w = w;
     drag.h = h;
+    drag.scale = touch ? 1.32 : 1.12;
+    drag.lift = touch ? Math.min(78, Math.max(46, h * 0.95)) : 6;
     const ghost = document.createElement('div');
     ghost.className = 'drag-ghost';
     ghost.style.width = w + 'px';
@@ -1435,17 +2332,22 @@
     ghost._w = w;
     ghost._h = h;
     ghost.innerHTML = iconSvg(play.itemById.get(drag.id).icon);
-    ghost.style.transform = `translate3d(${e.clientX - w / 2}px, ${e.clientY - h / 2}px, 0) scale(1.1) rotate(-3deg)`;
+    ghost.style.transform = `translate3d(${e.clientX - w / 2}px, ${e.clientY - h / 2 - drag.lift}px, 0) scale(${drag.scale}) rotate(-3deg)`;
     document.body.appendChild(ghost);
     drag.ghost = ghost;
     drag.active = true;
+    drag.lastX = e.clientX;
+    drag.tilt = -3;
     el.classList.add('is-dragging');
     moveDrag(e.clientX, e.clientY);
   }
 
   function moveDrag(x, y) {
     if (!drag || !drag.ghost) return;
-    drag.ghost.style.transform = `translate3d(${x - drag.w / 2}px, ${y - drag.h / 2}px, 0) scale(1.1) rotate(-3deg)`;
+    const dx = x - (drag.lastX == null ? x : drag.lastX);
+    drag.lastX = x;
+    drag.tilt = Math.max(-10, Math.min(10, (drag.tilt || 0) * 0.55 + dx * 1.1));
+    drag.ghost.style.transform = `translate3d(${x - drag.w / 2}px, ${y - drag.h / 2 - drag.lift}px, 0) scale(${drag.scale}) rotate(${drag.tilt.toFixed(1)}deg)`;
     const target = boxAt(x, y);
     if (target !== drag.over) {
       if (drag.over) drag.over.classList.remove('is-over');
@@ -1471,6 +2373,7 @@
   function onPointerUp(e) {
     if (!drag || e.pointerId !== drag.pointerId) return;
     const d = drag;
+    d.itemEl.classList.remove('is-pressed');
     if (!d.active) {
       drag = null;
       toggleSelection(d.id);
@@ -1493,33 +2396,130 @@
   function onPointerCancel(e) {
     if (!drag || (e && e.pointerId !== undefined && e.pointerId !== drag.pointerId)) return;
     if (drag.ghost) drag.ghost.remove();
-    if (drag.itemEl) drag.itemEl.classList.remove('is-dragging');
+    if (drag.itemEl) drag.itemEl.classList.remove('is-dragging', 'is-pressed');
     if (drag.over) drag.over.classList.remove('is-over');
     drag = null;
   }
 
   /* ─────────────── Действия и маршрутизация ─────────────── */
 
+  function fsElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
+  }
+  function fullscreenAvailable() {
+    const t = tgApp();
+    if (isTg()) return !!(tgVer('8.0') && t && typeof t.requestFullscreen === 'function');
+    const el = document.documentElement;
+    return !!(el.requestFullscreen || el.webkitRequestFullscreen);
+  }
+  function tgIsFullscreen() {
+    const t = tgApp();
+    try { return !!(isTg() && t && typeof t.isFullscreen === 'function' && t.isFullscreen()); } catch (err) { return false; }
+  }
+  function updateFsButtons() {
+    const on = tgIsFullscreen() || !!fsElement();
+    $$('.fs-btn').forEach((btn) => {
+      btn.dataset.fs = on ? 'on' : 'off';
+      btn.setAttribute('aria-pressed', String(on));
+      btn.setAttribute('aria-label', on ? 'Выйти из полноэкранного режима' : 'Открыть во весь экран');
+      btn.title = on ? 'Свернуть окно' : 'Во весь экран';
+    });
+    $$('.toggle-row[data-action="toggle-fullscreen"]').forEach((row) => {
+      row.classList.toggle('is-on', on);
+      row.setAttribute('aria-checked', String(on));
+      const sub = row.querySelector('.toggle-body small');
+      if (sub) sub.textContent = on ? 'Игра занимает весь экран' : 'Развернуть на весь экран';
+    });
+  }
+  let tgFsAttempts = 0;
+  function ensureTgFullscreen() {
+    if (!isTg() || tgFsAttempts >= 2) return;
+    const t = tgApp();
+    if (!t || typeof t.requestFullscreen !== 'function') return;
+    try {
+      if (typeof t.isFullscreen === 'function' && t.isFullscreen()) return;
+      tgFsAttempts += 1;
+      const p = t.requestFullscreen();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch (err) { tgFsAttempts = 2; }
+  }
+  function toggleFullscreen() {
+    const t = tgApp();
+    if (isTg() && t && typeof t.requestFullscreen === 'function') {
+      try {
+        if (typeof t.isFullscreen === 'function' && t.isFullscreen()) {
+          if (typeof t.exitFullscreen === 'function') t.exitFullscreen();
+        } else {
+          const p = t.requestFullscreen();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        }
+        setTimeout(updateFsButtons, 60);
+        return;
+      } catch (err) { /* пробуем браузерный fullscreen */ }
+    }
+    const el = document.documentElement;
+    try {
+      if (fsElement()) {
+        const ex = document.exitFullscreen || document.webkitExitFullscreen;
+        if (ex) ex.call(document);
+      } else {
+        const req = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (req) {
+          const p = req.call(el);
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        }
+      }
+    } catch (err) { /* ignore */ }
+    setTimeout(updateFsButtons, 60);
+  }
+
   function toggleSound() {
     state.sound = !state.sound;
     save();
+    document.body.classList.toggle('sound-on', state.sound);
     $$('.sound-btn').forEach((btn) => {
       btn.setAttribute('aria-pressed', String(state.sound));
       btn.setAttribute('aria-label', state.sound ? 'Выключить звук' : 'Включить звук');
     });
+    $$('.toggle-row[data-action="toggle-sound"]').forEach((row) => {
+      row.classList.toggle('is-on', state.sound);
+      row.setAttribute('aria-checked', String(state.sound));
+      const ico = row.querySelector('.toggle-ico');
+      if (ico) ico.innerHTML = state.sound ? UI.soundOn : UI.soundOff;
+      const sub = row.querySelector('.toggle-body small');
+      if (sub) sub.textContent = state.sound ? 'Тихие эффекты и фоновая мелодия' : 'Выключено — нажмите, чтобы включить';
+    });
     if (state.sound) {
+      getAudio();
+      ensureMusic();
       sfx.click();
-      toast('Звук включён.', 'good');
+      toast('Звук и музыка включены.', 'good');
     } else {
-      toast('Звук выключен.');
+      stopMusic();
+      toast('Звук и музыка выключены.');
     }
+  }
+
+  function toggleVibration() {
+    state.vibration = state.vibration === false;
+    save();
+    $$('.toggle-row[data-action="toggle-vibration"]').forEach((row) => {
+      row.classList.toggle('is-on', state.vibration);
+      row.setAttribute('aria-checked', String(state.vibration));
+    });
+    tgHaptic('selection');
+    sfx.click();
+    toast(state.vibration ? 'Вибрация включена.' : 'Вибрация выключена.');
   }
 
   function handleAction(actEl) {
     const action = actEl.dataset.action;
     switch (action) {
       case 'toggle-sound': toggleSound(); break;
+      case 'toggle-vibration': toggleVibration(); break;
       case 'open-help': sfx.click(); openHelp(); break;
+      case 'open-settings': sfx.click(); openSettings(); break;
+      case 'set-difficulty': setDifficulty(actEl.dataset.diff); break;
       case 'close-modal': closeModal(); break;
       case 'open-completion': openCompletion(false); break;
       case 'replay': startReplay(); break;
@@ -1527,6 +2527,8 @@
       case 'hint': useHint(); break;
       case 'sniff': useSniff(); break;
       case 'secret': openSecret(actEl); break;
+      case 'bonus': openBonus(actEl); break;
+      case 'toggle-fullscreen': sfx.click(); toggleFullscreen(); break;
       case 'reset-progress': openConfirmReset(); break;
       case 'confirm-reset': confirmReset(); break;
       default: break;
@@ -1544,6 +2546,8 @@
       handleAction(actEl);
       return;
     }
+    const linkEl = e.target.closest ? e.target.closest('a[href^="#"]') : null;
+    if (linkEl) sfx.page();
     const boxEl = e.target.closest ? e.target.closest('.box') : null;
     if (boxEl) { handleBoxClick(boxEl); return; }
     const itemEl = e.target.closest ? e.target.closest('.item') : null;
@@ -1575,9 +2579,15 @@
     return { name: 'home' };
   }
 
+  function markPageIn() {
+    const page = document.querySelector('#app .page');
+    if (page) page.classList.add('is-page-in');
+  }
+
   function render() {
     cleanupPlay();
     clearModalDOM();
+    document.body.classList.toggle('sound-on', state.sound);
 
     let route = parseRoute();
     const app = document.getElementById('app');
@@ -1606,9 +2616,10 @@
       }
       const mode = attempt ? 'active' : 'done';
       app.innerHTML = headerHTML('cases') + `<main id="main" tabindex="-1">${playHTML(level, mode, attempt, result)}</main>`;
+      markPageIn();
       setupPlay(level);
       window.scrollTo(0, 0);
-      syncTgBack();
+      syncTgChrome();
       return;
     }
 
@@ -1626,8 +2637,9 @@
       document.title = 'Граф Аверин · Уютные дела';
       app.innerHTML = headerHTML('home') + `<main id="main" tabindex="-1">${homeHTML()}</main>`;
     }
+    markPageIn();
     window.scrollTo(0, 0);
-    syncTgBack();
+    syncTgChrome();
   }
 
   /* ─────────────── Слушатели и запуск ─────────────── */
@@ -1640,12 +2652,36 @@
   window.addEventListener('blur', () => { if (drag) onPointerCancel(); });
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('hashchange', render);
+  document.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
+  document.addEventListener('keydown', unlockAudio, { capture: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      save();
+      stopMusic();
+    } else {
+      ensureMusic();
+      if (play && play.mode === 'active') updateSniffUI();
+      syncTgChrome();
+    }
+  });
+  document.addEventListener('fullscreenchange', updateFsButtons);
+  document.addEventListener('webkitfullscreenchange', updateFsButtons);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncViewport);
+    window.visualViewport.addEventListener('scroll', syncViewport);
+    syncViewport();
+  }
 
-  if (!location.hash) history.replaceState(null, '', '#home');
+  if (!isTg() && !location.hash) history.replaceState(null, '', '#home');
 
   function startApp() {
     if (isTg()) tgInit();
+    else document.documentElement.classList.toggle('no-fs', !fullscreenAvailable());
+    document.body.classList.toggle('sound-on', state.sound);
+    if (!location.hash) history.replaceState(null, '', launchHash());
     render();
+    updateFsButtons();
+    syncTgChrome();
   }
 
   // В Telegram сначала подтягиваем облачное сохранение, затем рисуем экран
@@ -1655,9 +2691,12 @@
     const fallback = setTimeout(() => { tgCloudReady = true; start(); }, 1800);
     tgCloudLoad((cloud) => {
       const cloudState = cloud && typeof cloud === 'object' ? sanitizeState(cloud) : null;
-      if (cloudState && cloudState.ts > (Number(state.ts) || 0)) {
+      const myUid = tgUid();
+      const owned = !cloudState || !myUid || !cloudState.uid || cloudState.uid === myUid;
+      if (cloudState && owned && cloudState.ts > (Number(state.ts) || 0)) {
+        if (myUid) cloudState.uid = myUid;
         state = cloudState;
-        try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (err) { /* ignore */ }
+        try { localStorage.setItem(saveKey(), JSON.stringify(state)); } catch (err) { /* ignore */ }
       }
       tgCloudReady = true;
       clearTimeout(fallback);
