@@ -4,5 +4,5 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 rm -rf dist
 mkdir -p dist
-cp -r index.html styles.css game.js data.js levels-extra.js bonuses.js newyear.js kuzia-stories.js book.js level-art.js icons.js rooms.js rooms-extra.js \
+cp -r index.html styles.css game.js data.js levels-extra.js bonuses.js newyear.js kuzia-stories.js book.js book-quiz.js level-art.js icons.js rooms.js rooms-extra.js \
   manifest.webmanifest sw.js assets fonts dist/

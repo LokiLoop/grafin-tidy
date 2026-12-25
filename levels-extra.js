@@ -108,19 +108,37 @@
     'На Фонтанке все знают друг друга в лицо. Почти все.',
     'В каждом тайнике — не только находка, но и новый вопрос.',
   ];
-  const FINDS = [
+  const FIND_BASES = [
     'обрывок письма', 'серебряная пуговица', 'след от когтей', 'засохшая веточка сирени',
     'пятнышко типографской краски', 'лоскут алого сукна', 'монета с двуглавым орлом', 'обломок гребешка',
     'булавка с зелёным камнем', 'уголок игральной карты', 'след воска на полу', 'ключ без бирки',
     'обрывок ленты', 'потемневшая пуговица', 'пёрышко галки', 'сколотая глина',
     'перстенёк с гравировкой', 'клочок рецепта', 'ниточка бисера', 'страничка с пометками на полях',
+    'фарфоровая запонка', 'клочок кружева', 'копчёная этикетка', 'стеклянная бусина',
+    'записка на салфетке', 'медная застёжка', 'обломок веера', 'след от чернил',
+    'бумажная мишень', 'театральный билет',
+  ];
+  const FIND_DETAILS = [
+    'с гербом Авериных', 'из шкатулки баронессы', 'в засохшем воске', 'с монограммой «А»',
+    'из-под половицы', 'с запахом лаванды', 'в пятнах чернил', 'с тонкой гравировкой',
+    'из бархатного футляра', 'с отпечатком пальца', 'в пыльце сирени', 'с обрывком нитки',
+    'из аптечного ящика', 'с закруглённым краем', 'в каплях воска', 'из библиотечного стола',
+    'с надписью на полях', 'из коробки с чаем', 'с присохшей бумагой', 'из-под старого ковра',
+    'с зазубриной', 'в бахроме шали', 'из почтовой сумки', 'с биркой лавки',
   ];
   const SECRET_TEXTS = [
-    'Кузя обнюхал «{title}» и подтвердил: {themeLower}. В тайнике нашлась находка — {find}. Аверин велит приобщить её к делу и не спускать глаз с хозяев.',
-    'Под плинтусом в «{title}» обнаружилась находка: {find}. Похоже, {themeLower}; сыщик уже строит догадки.',
-    'Тайник в «{title}» выдал себя лёгким скрипом. Внутри — {find}. Осталось понять, какое отношение это имеет к теме «{theme}».',
-    'Кузя гордо положил на стол находку: {find}. В «{title}» такого не теряют случайно — {themeLower}.',
-    'В укромном уголке «{title}» спрятано доказательство: {find}. Аверин задумчиво вертит его в пальцах — {themeLower}.',
+    'Кузя обнюхал комнату дела «{title}» и подтвердил: {themeLower}. В тайнике нашлась находка — {find}. Аверин велит приобщить её к делу и не спускать глаз с хозяев.',
+    'Под плинтусом в деле «{title}» обнаружилась находка: {find}. Похоже, {themeLower}; сыщик уже строит догадки.',
+    'Тайник в деле «{title}» выдал себя лёгким скрипом. Внутри — {find}. Осталось понять, какое отношение это имеет к теме «{theme}».',
+    'Кузя гордо положил на стол находку: {find}. В деле «{title}» такого не теряют случайно — {themeLower}.',
+    'В укромном уголке дела «{title}» спрятано доказательство: {find}. Аверин задумчиво вертит его в пальцах — {themeLower}.',
+    'За картиной в деле «{title}» Кузя нащупал тайник, а в нём — {find}. Теперь ясно: {themeLower}.',
+    'Солнечный луч выхватил из темноты находку: {find}. Дело «{title}» сразу перестало быть загадкой: {themeLower}.',
+    'В деле «{title}» скрипнула половица, и из щели показалась находка — {find}. Кузя только хвостом махнул: {themeLower}.',
+    'Из-под дивана в деле «{title}» показалась находка: {find}. «Пахнет разгадкой», — заявил Кузя, а Аверин кивнул: {themeLower}.',
+    'На подоконнике в деле «{title}» лежала находка — {find}. Похоже, её оставили нарочно: {themeLower}.',
+    'В деле «{title}» за отставшими обоями обнаружилась находка: {find}. Аверин записал в блокнот: {themeLower}.',
+    'Часы пробили полдень, когда Кузя принёс в зубах находку: {find}. Дело «{title}» того и ждало: {themeLower}.',
   ];
   const QUOTES = [
     ['Это, Кузя, наш мирный договор.', 'Аверин — Кузе, часть третья, глава 9'],
@@ -338,6 +356,43 @@
     };
   }
 
+  /* ─────────────── Уникальные находки Кузи для всех 300 дел ─────────────── */
+
+  const usedFinds = new Set();
+  const usedSecretTexts = new Set();
+
+  function makeSecret(id, title, theme) {
+    let bi = (id * 7 + 3) % FIND_BASES.length;
+    let di = (id * 11 + 5 + Math.floor(id / 30)) % FIND_DETAILS.length;
+    let find = '';
+    for (let k = 0; k < FIND_BASES.length * FIND_DETAILS.length; k += 1) {
+      const phrase = `${FIND_BASES[bi]} ${FIND_DETAILS[di]}`;
+      if (!usedFinds.has(phrase)) {
+        find = phrase;
+        usedFinds.add(phrase);
+        break;
+      }
+      di = (di + 1) % FIND_DETAILS.length;
+      if (di === (id * 11 + 5 + Math.floor(id / 30)) % FIND_DETAILS.length) bi = (bi + 1) % FIND_BASES.length;
+    }
+    if (!find) find = `${FIND_BASES[id % FIND_BASES.length]} из дела № ${id}`;
+    const themeLower = theme.charAt(0).toLowerCase() + theme.slice(1);
+    let text = '';
+    let findTitle = find.charAt(0).toUpperCase() + find.slice(1);
+    for (let k = 0; k < SECRET_TEXTS.length; k += 1) {
+      const tpl = SECRET_TEXTS[(id + k) % SECRET_TEXTS.length];
+      const candidate = fill(tpl, { title, theme, themeLower, find });
+      if (!usedSecretTexts.has(candidate)) { text = candidate; break; }
+    }
+    if (!text) text = `В «${title}» Кузя отыскал находку: ${find}. Теперь ясно: ${themeLower}.`;
+    usedSecretTexts.add(text);
+    return {
+      title: findTitle,
+      text,
+      source: `Из дневника сыщика · дело № ${id}`,
+    };
+  }
+
   function makeLevel(id) {
     const rng = makeRng(id * 2654435761 + 97);
     const idx = id - FIRST;
@@ -356,9 +411,8 @@
     const categories = makeCategories(id, rng);
     placeItems(categories, rng, secret);
 
-    const find = FINDS[(idx * 13 + 1) % FINDS.length];
-    const secretText = fill(SECRET_TEXTS[idx % SECRET_TEXTS.length], { ...vars, find });
-    const findTitle = find.charAt(0).toUpperCase() + find.slice(1);
+    const secretText = '';
+    const findTitle = '';
 
     return {
       id,
@@ -401,6 +455,8 @@
       level.tagline = `Дело № ${id} · ${level.tagline.split(' · ')[1]}`;
     }
     seenTitles.add(level.title);
+    const theme = level.tagline.replace(/^Дело № \d+ · /, '');
+    level.secret = { x: level.secret.x, y: level.secret.y, ...makeSecret(id, level.title, theme) };
     levels.push(level);
   }
 

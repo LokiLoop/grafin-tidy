@@ -1,5 +1,5 @@
 /* Граф Аверин · Уютные дела — офлайн-кеш для PWA */
-const CACHE = 'grafin-tidy-v16';
+const CACHE = 'grafin-tidy-v18';
 const ASSETS = [
   './',
   './index.html',
@@ -14,6 +14,7 @@ const ASSETS = [
   './newyear.js',
   './kuzia-stories.js',
   './book.js',
+  './book-quiz.js',
   './level-art.js',
   './manifest.webmanifest',
   './fonts/fonts.css',
