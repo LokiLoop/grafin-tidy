@@ -12,6 +12,17 @@
   const BONUS_ART = window.CAT_BONUS_ART || {};
   const BONUS_BY_LEVEL = new Map(BONUSES.map((b) => [b.level, b]));
   const LEVEL_BY_ID = new Map(LEVELS.map((L) => [L.id, L]));
+  const KUZIA_STORIES = Array.isArray(window.KUZIA_STORIES) ? window.KUZIA_STORIES : [];
+  const BOOK_STORIES = Array.isArray(window.BOOK_RETELLINGS) ? window.BOOK_RETELLINGS : [];
+  const NY_CHAPTERS = Array.isArray(window.NEW_YEAR_CHAPTERS) ? window.NEW_YEAR_CHAPTERS.slice().sort((a, b) => a.n - b.n) : [];
+  const LEVEL_ART = typeof window.levelArt === 'function' ? window.levelArt : null;
+  const KZ_TYPES = [
+    { id: 'fish', name: 'Рыбка', icon: 'fish', soft: '#d7eef1', deep: '#3f8593' },
+    { id: 'yarn', name: 'Клубок', icon: 'yarn', soft: '#f6dfe5', deep: '#9a4055' },
+    { id: 'vatrushka', name: 'Ватрушка', icon: 'vatrushka', soft: '#f8e8cd', deep: '#b4762d' },
+    { id: 'notebook', name: 'Блокнот', icon: 'notebook', soft: '#e1ead9', deep: '#536b4f' },
+    { id: 'key', name: 'Ключ', icon: 'key', soft: '#f3e6c4', deep: '#8e6b2c' },
+  ];
   const SAVE_BASE = 'grafin-tidy-v2';
   const TOTAL_ITEMS = LEVELS.reduce((sum, l) => sum + l.items.length, 0);
   const STARS_MAX = LEVELS.length * 3;
@@ -162,10 +173,36 @@
     return `<svg class="star${on ? ' is-on' : ''}${extra ? ' ' + extra : ''}" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false"${style ? ` style="${style}"` : ''}><path d="${STAR_PATH}"/></svg>`;
   }
 
+  function bookStory(id) {
+    const s = BOOK_STORIES[id - 1];
+    if (!s) return null;
+    if (typeof s === 'string') return { title: 'Рассказ ' + id, text: s };
+    return { title: s.title || ('Рассказ ' + id), text: s.text || '' };
+  }
+
+  function kuziaStory(level) {
+    const s = KUZIA_STORIES.length
+      ? KUZIA_STORIES[(level.id - 1) % KUZIA_STORIES.length]
+      : { title: 'Кузина заметка', text: 'Кузя обнюхал «{title}» и остался доволен: «{theme}» — дело раскрыто.' };
+    const theme = level.tagline.replace(new RegExp('^Дело\\s*№\\s*' + level.id + '\\s*·\\s*'), '');
+    return {
+      title: s.title || 'Кузина история',
+      text: String(s.text || '').replace(/\{title\}/g, level.title).replace(/\{theme\}/g, theme),
+    };
+  }
+
+  function levelArtHTML(level) {
+    if (LEVEL_ART) {
+      const svg = LEVEL_ART(level);
+      if (svg) return svg;
+    }
+    return `<img src="${level.art}" alt="" loading="lazy" style="object-position:${level.bgPos}">`;
+  }
+
   /* ─────────────── Состояние и сохранение ─────────────── */
 
   function freshState() {
-    return { sound: true, vibration: true, results: {}, secrets: {}, bonuses: {}, sniff: {}, difficulty: 'normal', attempts: {}, ts: 0, uid: '' };
+    return { sound: true, vibration: true, results: {}, secrets: {}, bonuses: {}, sniff: {}, kuzia: {}, newyear: {}, difficulty: 'normal', attempts: {}, ts: 0, uid: '' };
   }
   function freshAttempt() {
     return { placed: [], errors: 0, hints: 0, kuzia: 0 };
@@ -229,7 +266,21 @@
           };
         });
       }
-    return base;
+      if (d.kuzia && typeof d.kuzia === 'object') {
+        LEVELS.forEach((L) => {
+          const k = d.kuzia[L.id];
+          if (!k || typeof k !== 'object') return;
+          const wins = Math.max(0, Math.min(9999, Math.floor(Number(k.wins)) || 0));
+          const best = Math.max(0, Math.min(9999999, Math.floor(Number(k.best)) || 0));
+          const stars = Math.max(0, Math.min(3, Math.floor(Number(k.stars)) || 0));
+          if (!wins && !best && !stars) return;
+          base.kuzia[L.id] = { wins, best, stars, reward: k.reward ? 1 : 0 };
+        });
+      }
+      if (d.newyear && typeof d.newyear === 'object') {
+        NY_CHAPTERS.forEach((c) => { if (d.newyear[c.n]) base.newyear[c.n] = true; });
+      }
+      return base;
   }
 
   function loadState() {
@@ -331,6 +382,18 @@
     } catch (err) { return false; }
   };
 
+  /* Не даём Telegram свернуть игру вертикальным свайпом.
+     Вызываем повторно после входа/выхода из полноэкранного режима, возврата
+     из фона и на каждом переходе: клиент может сбросить настройку свайпов. */
+  function tgLockSwipes() {
+    if (!isTg()) return;
+    const t = tgApp();
+    if (!t) return;
+    try {
+      if (typeof t.disableVerticalSwipes === 'function') t.disableVerticalSwipes();
+    } catch (err) { /* старые версии Telegram */ }
+  }
+
   function tgApplyTheme() {
     if (!isTg()) return;
     const t = tgApp();
@@ -383,6 +446,11 @@
       const level = LEVEL_BY_ID.get(parseInt(m[1], 10));
       if (level && isUnlocked(level)) return '#play/' + level.id;
     }
+    const mk = /^kuzia_(\d+)$/.exec(raw);
+    if (mk) {
+      const level = LEVEL_BY_ID.get(parseInt(mk[1], 10));
+      if (level && isUnlocked(level)) return '#kuzia/' + level.id;
+    }
     if (raw === 'cases' || raw === 'archive') return '#' + raw;
     return '';
   }
@@ -398,6 +466,8 @@
   function onTgBack() {
     if (modal) { closeModal(); return; }
     if (currentRoute.name === 'play') { location.hash = '#cases'; return; }
+    if (currentRoute.name === 'kuzia') { location.hash = '#play/' + currentRoute.id; return; }
+    if (currentRoute.name === 'newyear') { location.hash = currentRoute.n ? '#newyear' : '#archive'; return; }
     if (currentRoute.name === 'cases' || currentRoute.name === 'archive') { location.hash = '#home'; return; }
     const t = tgApp();
     try { if (t && t.BackButton && typeof t.BackButton.hide === 'function') t.BackButton.hide(); } catch (err) { /* ignore */ }
@@ -443,24 +513,9 @@
         }
       }
     } catch (err) { /* ignore */ }
+    tgLockSwipes();
     try {
-      if (tgVer('7.7')) {
-        if (route === 'play' || modal) {
-          if (typeof t.disableVerticalSwipes === 'function') t.disableVerticalSwipes();
-        } else if (typeof t.enableVerticalSwipes === 'function') {
-          t.enableVerticalSwipes();
-        }
-      }
-    } catch (err) { /* ignore */ }
-    try {
-      if (tgVer('6.2')) {
-        const round = route === 'play' && play && play.mode === 'active';
-        if (round) {
-          if (typeof t.enableClosingConfirmation === 'function') t.enableClosingConfirmation();
-        } else if (typeof t.disableClosingConfirmation === 'function') {
-          t.disableClosingConfirmation();
-        }
-      }
+      if (typeof t.enableClosingConfirmation === 'function') t.enableClosingConfirmation();
     } catch (err) { /* ignore */ }
   }
 
@@ -471,6 +526,7 @@
     try {
       t.ready();
       t.expand();
+      tgLockSwipes();
       if (typeof t.setHeaderColor === 'function') t.setHeaderColor('#111a19');
       if (typeof t.setBackgroundColor === 'function') t.setBackgroundColor('#111817');
       tgSafeArea();
@@ -480,12 +536,17 @@
         t.onEvent('themeChanged', tgApplyTheme);
         t.onEvent('safeAreaChanged', tgSafeArea);
         t.onEvent('contentSafeAreaChanged', tgSafeArea);
-        t.onEvent('fullscreenChanged', updateFsButtons);
-        t.onEvent('viewportChanged', syncViewport);
+        t.onEvent('fullscreenChanged', () => { tgSafeArea(); updateFsButtons(); tgLockSwipes(); });
+        t.onEvent('fullscreenFailed', tgLockSwipes);
+        t.onEvent('viewportChanged', () => { tgSafeArea(); syncViewport(); tgLockSwipes(); });
+        t.onEvent('activated', () => { tgSafeArea(); syncViewport(); tgLockSwipes(); });
       }
       if (t.BackButton && typeof t.BackButton.onClick === 'function') t.BackButton.onClick(onTgBack);
       if (t.MainButton && typeof t.MainButton.onClick === 'function') t.MainButton.onClick(onTgMain);
       ensureTgFullscreen();
+      tgLockSwipes();
+      setTimeout(() => { tgSafeArea(); tgLockSwipes(); }, 250);
+      setTimeout(() => { tgSafeArea(); tgLockSwipes(); }, 900);
     } catch (err) { /* старые версии Telegram */ }
     document.documentElement.classList.toggle('no-fs', !fullscreenAvailable());
     updateFsButtons();
@@ -500,6 +561,7 @@
   const secretsFoundCount = () => LEVELS.filter((L) => state.secrets[L.id]).length;
   const bonusesFoundCount = () => BONUSES.filter((b) => state.bonuses[b.level]).length;
   const closedCount = () => LEVELS.filter((L) => isClosed(L.id)).length;
+  const kuziaWinsCount = () => LEVELS.filter((L) => state.kuzia[L.id] && state.kuzia[L.id].wins > 0).length;
   const starsTotal = () => LEVELS.reduce((sum, L) => sum + (state.results[L.id] ? state.results[L.id].stars : 0), 0);
   const starsFor = (attempt) => {
     const d = diffCfg();
@@ -1214,6 +1276,16 @@
     }).join('');
 
     const secretFound = !!state.secrets[level.id];
+    const ret = closed ? bookStory(level.id) : null;
+    const lastStory = level.id === LEVELS.length;
+    const retelling = ret
+      ? `<div class="book-unlock${lastStory ? ' is-finale' : ''}">
+          <div class="book-unlock-top"><span class="book-unlock-kicker">${UI.book} Краткий пересказ · Рассказ ${level.id} из ${LEVELS.length}</span><span class="book-unlock-part">${String(PARTS[level.part] || 'Часть').split(' · ')[0]}${lastStory ? ' · Финал' : ''}</span></div>
+          <h3 class="book-unlock-title">${ret.title}</h3>
+          <p class="book-unlock-text">${ret.text}</p>
+          ${lastStory ? '<p class="book-finale-note">На этом книга заканчивается — все 300 рассказов собраны.</p>' : '<p class="book-unlock-note">Следующий рассказ откроется после закрытия дела № ' + (level.id + 1) + '.</p>'}
+        </div>`
+      : '';
     const deduction = closed
       ? `<div class="verdict-result">
           <div class="deduct-ok">${UI.check} Вывод верен</div>
@@ -1257,6 +1329,7 @@
           </div>
         </div>
         ${deduction}
+        ${retelling}
         <div class="complete-actions">${actions}</div>
       </div>`;
   }
@@ -1505,7 +1578,7 @@
 
     return `<${tag} class="dossier${cls}"${attrs}>
       <div class="dossier-art">
-        <img src="${level.art}" alt="" loading="lazy" style="object-position:${level.bgPos}">
+        ${levelArtHTML(level)}
         <span class="dossier-no">№ ${level.id}</span>
         <span class="dossier-seal">${seal}</span>
       </div>
@@ -1603,11 +1676,114 @@
     </article>`;
   }
 
+  function kuziaCardHTML(L) {
+    const unlocked = isUnlocked(L);
+    const rec = state.kuzia[L.id] || null;
+    const won = !!(rec && rec.wins > 0);
+    const story = kuziaStory(L);
+    const stars = rec ? [0, 1, 2].map((i) => starSvg(i < rec.stars)).join('') : '';
+    if (won) {
+      return `<article class="kuzia-story-card is-won">
+        <div class="kuzia-card-top"><span class="kuzia-card-no">Дело № ${L.id}</span><span class="kuzia-card-stars" aria-label="Звёзды: ${rec.stars} из 3">${stars}</span></div>
+        <h3 class="kuzia-card-title">${story.title}</h3>
+        <p class="kuzia-card-text">${story.text}</p>
+        <div class="kuzia-card-foot"><span>Побед: ${rec.wins} · рекорд ${rec.best}</span><a class="btn btn-ghost btn-sm" href="#kuzia/${L.id}">Ещё партия ${UI.arrowRight}</a></div>
+      </article>`;
+    }
+    if (unlocked) {
+      return `<article class="kuzia-story-card">
+        <div class="kuzia-card-top"><span class="kuzia-card-no">Дело № ${L.id}</span><span class="kuzia-card-status">${UI.paw} Ждёт сыщика</span></div>
+        <h3 class="kuzia-card-title">${L.title}</h3>
+        <p class="kuzia-card-text">Сыграйте в «Три в ряд» за Кузю: соберите улики, откройте его рассказ и получите +1 нюх для этого дела.</p>
+        <div class="kuzia-card-foot"><span>${L.tagline.replace(/^Дело № \d+ · /, '')}</span><a class="btn btn-primary btn-sm" href="#kuzia/${L.id}">Играть ${UI.arrowRight}</a></div>
+      </article>`;
+    }
+    return `<article class="kuzia-story-card is-locked">
+      <div class="kuzia-card-top"><span class="kuzia-card-no">Дело № ${L.id}</span><span class="kuzia-card-status">${UI.lock} Закрыто</span></div>
+      <h3 class="kuzia-card-title">${L.title}</h3>
+      <p class="kuzia-card-text">Мини-игра и рассказ Кузи откроются вместе с делом № ${L.id}.</p>
+    </article>`;
+  }
+
+  function bookCardHTML(L) {
+    const open = isClosed(L.id);
+    const total = LEVELS.length;
+    const story = bookStory(L.id);
+    const finale = L.id === total;
+    if (!open) {
+      return `<article class="book-card is-locked">
+        <div class="book-card-top"><span class="book-no">Рассказ ${L.id} из ${total}</span><span class="book-lock" aria-hidden="true">${UI.lock}</span></div>
+        <h3 class="book-title">Закрыто до дела № ${L.id}</h3>
+        <p class="book-text">Краткий пересказ откроется, когда дело № ${L.id} будет закрыто верным выводом сыщика.</p>
+      </article>`;
+    }
+    const partShort = String(PARTS[L.part] || 'Часть').split(' · ')[0];
+    return `<article class="book-card${finale ? ' is-finale' : ''}"${finale ? ' id="book-finale"' : ''}>
+      <div class="book-card-top"><span class="book-no">Рассказ ${L.id} из ${total}</span><span class="book-part">${partShort}${finale ? ' · Финал' : ''}</span></div>
+      <h3 class="book-title">${story ? story.title : 'Рассказ ' + L.id}</h3>
+      <p class="book-text">${story ? story.text : ''}</p>
+      <div class="book-foot">${UI.book} Дело № ${L.id} · ${L.title}</div>
+      ${finale ? '<p class="book-finale-note">Книга завершена: все 300 рассказов открыты.</p>' : ''}
+    </article>`;
+  }
+
   function listMoreHTML(kind, shown) {
     if (shown >= LEVELS.length) return '';
     return `<div class="list-more" data-more="${kind}">
       <span aria-live="polite">Показано ${shown} из ${LEVELS.length}</span>
       <button class="btn btn-ghost btn-sm" type="button" data-action="more" data-list="${kind}">Показать ещё</button>
+    </div>`;
+  }
+
+  function nyReadCount() {
+    return NY_CHAPTERS.reduce((sum, c) => sum + (state.newyear[c.n] ? 1 : 0), 0);
+  }
+
+  function newyearHTML(n) {
+    const total = NY_CHAPTERS.length;
+    const read = nyReadCount();
+    if (n) {
+      const idx = NY_CHAPTERS.findIndex((c) => c.n === n);
+      const ch = NY_CHAPTERS[idx];
+      const prev = idx > 0 ? NY_CHAPTERS[idx - 1] : null;
+      const next = idx >= 0 && idx < total - 1 ? NY_CHAPTERS[idx + 1] : null;
+      const paragraphs = (Array.isArray(ch.text) ? ch.text : [String(ch.text || '')]).map((p) => `<p>${p}</p>`).join('');
+      return `<div class="page page-newyear">
+        <div class="ny-wrap">
+          <div class="ny-top">
+            <a class="btn btn-ghost btn-sm" href="#newyear">${UI.arrowLeft} Все главы</a>
+            <span class="ny-progress" aria-live="polite">Прочитано ${read} из ${total}</span>
+          </div>
+          <article class="ny-chapter">
+            <p class="eyebrow">Новогодние приключения · Глава ${ch.n} из ${total}</p>
+            <h1 class="ny-chapter-title">${ch.title}</h1>
+            <div class="ny-chapter-text">${paragraphs}</div>
+            <nav class="ny-pager" aria-label="Соседние главы">
+              ${prev ? `<a class="btn btn-ghost" href="#newyear/${prev.n}">${UI.arrowLeft} Глава ${prev.n}</a>` : '<span></span>'}
+              ${next ? `<a class="btn btn-primary" href="#newyear/${next.n}">Глава ${next.n} ${UI.arrowRight}</a>` : '<a class="btn btn-primary" href="#newyear">К списку глав</a>'}
+            </nav>
+          </article>
+        </div>
+      </div>`;
+    }
+    const cards = NY_CHAPTERS.map((c) => `<li><a class="ny-card${state.newyear[c.n] ? ' is-read' : ''}" href="#newyear/${c.n}">
+      <span class="ny-no">Глава ${c.n}</span>
+      <span class="ny-card-title">${c.title}</span>
+      <span class="ny-state" aria-hidden="true">${state.newyear[c.n] ? UI.check : UI.arrowRight}</span>
+    </a></li>`).join('');
+    return `<div class="page page-newyear">
+      <div class="ny-wrap">
+        <div class="ny-head">
+          <p class="eyebrow" style="color:#8a6432">Отдельная зимняя история</p>
+          <h1 class="ny-title">Новогодние приключения</h1>
+          <p class="ny-lead">Тридцать коротких глав о том, как граф Аверин и Кузя спасали декабрь: в Петербурге перед Новым годом начали гаснуть окна, а часы на башне замерли за минуту до полуночи.</p>
+          <div class="ny-head-row">
+            <span class="ny-progress">Прочитано ${read} из ${total}</span>
+            <a class="btn btn-primary" href="#newyear/1">${read ? 'Перечитать с начала' : 'Начать читать'} ${UI.arrowRight}</a>
+          </div>
+        </div>
+        <ol class="ny-list">${cards}</ol>
+      </div>
     </div>`;
   }
 
@@ -1657,6 +1833,8 @@
     const shown = Math.min(LIST_BATCH, LEVELS.length);
     const loreCards = LEVELS.slice(0, shown).map(loreCardHTML).join('');
     const verdictCards = LEVELS.slice(0, shown).map(verdictCardHTML).join('');
+    const kuziaCards = LEVELS.slice(0, shown).map(kuziaCardHTML).join('');
+    const bookCards = LEVELS.slice(0, shown).map(bookCardHTML).join('');
 
     return `<div class="page page-archive">
       ${ambientHTML('archive')}
@@ -1665,7 +1843,7 @@
           <div>
             <p class="eyebrow" style="color:#8a6432">Дневник сыщика</p>
             <h1 class="archive-title">Записки о делах</h1>
-            <p class="archive-lead">Здесь остаются находки Кузи, подарки кошек Сеи и Фриды из семьи Дьяченко, верные выводы и цитаты из романа. Заглядывайте в тайники и ищите кошачьи следы в комнатах, чтобы заполнить дневник до последней страницы.</p>
+            <p class="archive-lead">Здесь остаются находки Кузи, партии в «Кузины расследования», краткий пересказ романа в 300 рассказах, отдельные новогодние приключения, подарки кошек Сеи и Фриды из семьи Дьяченко, верные выводы и цитаты. Заглядывайте в тайники и ищите кошачьи следы в комнатах, чтобы заполнить дневник до последней страницы.</p>
           </div>
           <div class="archive-stats">
             ${stats.map((s) => `<div class="archive-stat"><b>${s[0]}</b><span>${s[1]}</span></div>`).join('')}
@@ -1674,6 +1852,26 @@
         <section class="archive-section" aria-label="Кошачьи подарки">
           <div class="section-head"><h2>Подарки Сеи и Фриды</h2><p>Рыжая Сея и чёрная Фрида из семьи Дьяченко спрятали 20 следов с подсказками: ${bonusFound} из ${BONUSES.length} подарков найдено</p></div>
           <div class="bonus-grid">${bonusCards}</div>
+        </section>
+        <section class="archive-section" aria-label="Кузины расследования">
+          <div class="section-head"><h2>Кузины расследования</h2><p>«Три в ряд» с бонусами Кузи и его рассказами: ${kuziaWinsCount()} из ${LEVELS.length} партий выиграно. Победа в деле даёт +1 нюх Кузе.</p></div>
+          <div class="kuzia-story-grid" data-list="kuzia" data-shown="${shown}">${kuziaCards}</div>
+          ${listMoreHTML('kuzia', shown)}
+        </section>
+        <section class="archive-section" aria-label="Краткий пересказ книги">
+          <div class="section-head"><h2>Книга за 300 рассказов</h2><p>Краткий пересказ романа открывается последовательно, по одному рассказу за каждое закрытое дело: ${closed} из ${LEVELS.length} открыто. На 300-м рассказе история заканчивается.</p></div>
+          <div class="book-grid" data-list="book" data-shown="${shown}">${bookCards}</div>
+          ${listMoreHTML('book', shown)}
+        </section>
+        <section class="archive-section" aria-label="Новогодние приключения">
+          <div class="section-head"><h2>Новогодние приключения</h2><p>Отдельная зимняя история в 30 главах: прочитано ${nyReadCount()} из ${NY_CHAPTERS.length}</p></div>
+          <div class="ny-teaser">
+            <div>
+              <h3 class="ny-teaser-title">Как граф Аверин и Кузя спасали декабрь</h3>
+              <p>Погасшие окна, остановившиеся часы на башне и маленький снежный див по имени Проша. Тридцать коротких глав для уютного зимнего вечера.</p>
+            </div>
+            <a class="btn btn-primary" href="#newyear">${nyReadCount() ? 'Продолжить чтение' : 'Начать читать'} ${UI.arrowRight}</a>
+          </div>
         </section>
         <section class="archive-section" aria-label="Находки Кузи">
           <div class="section-head"><h2>Находки Кузи</h2><p>Тайники, спрятанные в комнатах: ${secrets} из ${LEVELS.length} найдено</p></div>
@@ -1699,6 +1897,8 @@
   function listCardHTML(kind, L) {
     if (kind === 'cases') return dossierHTML(L);
     if (kind === 'lore') return loreCardHTML(L);
+    if (kind === 'kuzia') return kuziaCardHTML(L);
+    if (kind === 'book') return bookCardHTML(L);
     return verdictCardHTML(L);
   }
 
@@ -1833,6 +2033,7 @@
             <div class="play-kicker">${partShort} · Дело № ${level.id}</div>
             <h1 class="play-title">${level.title}</h1>
           </div>
+          <a class="kuzia-link" href="#kuzia/${level.id}" aria-label="Играть в «Кузины расследования» — три в ряд">${UI.paw}<span>Кузя</span></a>
           <div class="play-progress-note">${starSvg(true)} ${playNote(level, mode, attempt, result)}</div>
         </div>
         <div class="play-grid">
@@ -2411,6 +2612,552 @@
     tryPlace(selectedId, boxEl, null, play.itemEls.get(selectedId));
   }
 
+  /* ─────────────── Кузины расследования: три в ряд ─────────────── */
+
+  let kz = null;
+
+  function kzRng(seed) {
+    let a = (seed >>> 0) || 1;
+    return function () {
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function kzCfg(level) {
+    const id = level.id;
+    return {
+      target: 1300 + (id % 5) * 150,
+      clueType: id % KZ_TYPES.length,
+      clueGoal: 5 + (id % 3),
+      moves: 20,
+    };
+  }
+
+  function kzNewBoard(rng) {
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      const b = new Array(36);
+      for (let i = 0; i < 36; i += 1) {
+        const r = Math.floor(i / 6);
+        const c = i % 6;
+        const bad = new Set();
+        if (c >= 2 && b[i - 1] === b[i - 2]) bad.add(b[i - 1]);
+        if (r >= 2 && b[i - 6] === b[i - 12]) bad.add(b[i - 6]);
+        const opts = [0, 1, 2, 3, 4].filter((t) => !bad.has(t));
+        b[i] = opts[Math.floor(rng() * opts.length)];
+      }
+      if (!kzFindGroups(b).length && kzFindMove(b)) return b;
+    }
+    return Array.from({ length: 36 }, (_, i) => (i * 3 + Math.floor(i / 6)) % 5);
+  }
+
+  function kzFindGroups(board) {
+    const runs = [];
+    for (let r = 0; r < 6; r += 1) {
+      let c = 0;
+      while (c < 6) {
+        let e = c + 1;
+        while (e < 6 && board[r * 6 + e] === board[r * 6 + c]) e += 1;
+        if (e - c >= 3 && board[r * 6 + c] >= 0) {
+          const cells = [];
+          for (let x = c; x < e; x += 1) cells.push(r * 6 + x);
+          runs.push({ cells, dir: 'h', len: e - c });
+        }
+        c = e;
+      }
+    }
+    for (let c = 0; c < 6; c += 1) {
+      let r = 0;
+      while (r < 6) {
+        let e = r + 1;
+        while (e < 6 && board[e * 6 + c] === board[r * 6 + c]) e += 1;
+        if (e - r >= 3 && board[r * 6 + c] >= 0) {
+          const cells = [];
+          for (let y = r; y < e; y += 1) cells.push(y * 6 + c);
+          runs.push({ cells, dir: 'v', len: e - r });
+        }
+        r = e;
+      }
+    }
+    const groups = [];
+    runs.forEach((run) => {
+      const touching = groups.filter((g) => run.cells.some((i) => g.cells.has(i)));
+      let g;
+      if (!touching.length) {
+        g = { cells: new Set(), type: board[run.cells[0]], maxRun: 0, hasH: false, hasV: false };
+        groups.push(g);
+      } else {
+        g = touching[0];
+        for (let k = 1; k < touching.length; k += 1) {
+          const other = touching[k];
+          other.cells.forEach((i) => g.cells.add(i));
+          g.maxRun = Math.max(g.maxRun, other.maxRun);
+          g.hasH = g.hasH || other.hasH;
+          g.hasV = g.hasV || other.hasV;
+          const idx = groups.indexOf(other);
+          if (idx >= 0) groups.splice(idx, 1);
+        }
+      }
+      run.cells.forEach((i) => g.cells.add(i));
+      g.type = board[run.cells[0]];
+      g.maxRun = Math.max(g.maxRun, run.len);
+      if (run.dir === 'h') g.hasH = true;
+      else g.hasV = true;
+    });
+    return groups.filter((g) => g.cells.size >= 3);
+  }
+
+  function kzFindMove(board) {
+    const dirs = [[1, 0], [0, 1]];
+    for (let r = 0; r < 6; r += 1) {
+      for (let c = 0; c < 6; c += 1) {
+        const a = r * 6 + c;
+        for (let d = 0; d < 2; d += 1) {
+          const nr = r + dirs[d][0];
+          const nc = c + dirs[d][1];
+          if (nr >= 6 || nc >= 6) continue;
+          const b = nr * 6 + nc;
+          if (board[a] === board[b]) continue;
+          const tmp = board[a];
+          board[a] = board[b];
+          board[b] = tmp;
+          const ok = kzFindGroups(board).length > 0;
+          const back = board[a];
+          board[a] = board[b];
+          board[b] = back;
+          if (ok) return [a, b];
+        }
+      }
+    }
+    return null;
+  }
+
+  function kzGravity(board, rng) {
+    for (let c = 0; c < 6; c += 1) {
+      let write = 5;
+      for (let r = 5; r >= 0; r -= 1) {
+        const v = board[r * 6 + c];
+        if (v >= 0) {
+          board[write * 6 + c] = v;
+          write -= 1;
+        }
+      }
+      for (let r = write; r >= 0; r -= 1) {
+        board[r * 6 + c] = Math.floor(rng() * KZ_TYPES.length);
+      }
+    }
+  }
+
+  function kzShuffle() {
+    if (!kz) return false;
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      const copy = kz.board.slice();
+      for (let i = copy.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(kz.rng() * (i + 1));
+        const tmp = copy[i];
+        copy[i] = copy[j];
+        copy[j] = tmp;
+      }
+      if (!kzFindGroups(copy).length && kzFindMove(copy)) {
+        kz.board = copy;
+        kz.selected = null;
+        return true;
+      }
+    }
+    kz.board = kzNewBoard(kz.rng);
+    kz.selected = null;
+    return true;
+  }
+
+  function kuziaHTML(level) {
+    const cfg = kzCfg(level);
+    const clue = KZ_TYPES[cfg.clueType];
+    const best = state.kuzia[level.id] ? state.kuzia[level.id].best : 0;
+    return `<div class="page page-kuzia">
+      ${ambientHTML('play')}
+      <div class="kuzia">
+        <div class="kuzia-top">
+          <a class="back-link" href="#play/${level.id}">${UI.arrowLeft} К делу</a>
+          <div class="kuzia-title-wrap">
+            <div class="kuzia-kicker">Кузины расследования · Дело № ${level.id}</div>
+            <h1 class="kuzia-title">${level.title}</h1>
+          </div>
+          <div class="kuzia-best" id="kz-best">${starSvg(true)} Рекорд: <b>${best || 0}</b></div>
+        </div>
+        <div class="kuzia-grid">
+          <div class="kuzia-board-col">
+            <div class="kuzia-board" id="kz-board" role="group" aria-label="Игровое поле «три в ряд», 6 на 6"></div>
+            <p class="kuzia-msg" id="kz-msg" role="status" aria-live="polite"></p>
+          </div>
+          <aside class="kuzia-side" aria-label="Цели и бонусы Кузи">
+            <div class="kuzia-goals">
+              <div class="kz-goal kz-goal-clue" style="--c:${clue.deep};--soft:${clue.soft}">
+                <span class="kz-goal-ico">${iconSvg(clue.icon)}</span>
+                <div><span class="kz-goal-label">Улики · ${clue.name}</span><b class="kz-goal-val" id="kz-clue-count">0/${cfg.clueGoal}</b></div>
+              </div>
+              <div class="kz-goal">
+                <span class="kz-goal-label">Очки</span>
+                <b class="kz-goal-val" id="kz-score">0</b>
+                <span class="kz-goal-sub">цель <span id="kz-target">${cfg.target}</span><span class="kz-meter"><i id="kz-score-fill"></i></span></span>
+              </div>
+              <div class="kz-goal">
+                <span class="kz-goal-label">Ходы</span>
+                <b class="kz-goal-val" id="kz-moves">${cfg.moves}</b>
+                <span class="kz-goal-sub">каскад +1</span>
+              </div>
+            </div>
+            <div class="kuzia-note">
+              <div class="kuzia-note-head">${UI.paw} <b>Кузя подсказывает</b></div>
+              <p>Собирайте <b>три в ряд</b> и улики «${clue.name}». <b>Четыре в ряд</b> — «Лупа Кузи»: чистит ряд и столбец. <b>Пять в ряд</b> или уголок — «Звезда Кузи»: собирает все такие фишки. Каскад из двух серий возвращает ход.</p>
+            </div>
+            <div class="kuzia-actions">
+              <button class="btn btn-ghost kz-btn" type="button" id="kz-nose" data-action="kz-nose">${UI.paw} Кузин нюх <span id="kz-nose-count">1</span></button>
+              <button class="btn btn-ghost kz-btn" type="button" data-action="kz-restart">${UI.replay} Заново</button>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function setupKuzia(level) {
+    const cfg = kzCfg(level);
+    const seed = (Math.imul(level.id, 2654435761) ^ (Date.now() & 0xffffffff)) >>> 0;
+    const rng = kzRng(seed);
+    kz = {
+      L: level, cfg, rng, board: kzNewBoard(rng),
+      selected: null, nose: null, noseUsed: false,
+      score: 0, clue: 0, moves: cfg.moves,
+      busy: false, over: false, timer: 0,
+      msg: 'Соберите три в ряд — или доверьтесь нюху Кузи.',
+      rewarded: false, rewardFull: false,
+    };
+    kzRenderAll();
+  }
+
+  function cleanupKuzia() {
+    if (kz) {
+      clearTimeout(kz.timer);
+      kz.timer = 0;
+      kz = null;
+    }
+  }
+
+  function kzRenderBoard() {
+    if (!kz) return;
+    const el = document.getElementById('kz-board');
+    if (!el) return;
+    el.innerHTML = kz.board.map((t, i) => {
+      const meta = KZ_TYPES[t] || KZ_TYPES[0];
+      const r = Math.floor(i / 6) + 1;
+      const c = (i % 6) + 1;
+      const cls = `kz-tile is-${meta.id}${kz.selected === i ? ' is-selected' : ''}${kz.nose && kz.nose.indexOf(i) >= 0 ? ' is-nose' : ''}`;
+      return `<button class="${cls}" type="button" data-action="kz-tile" data-idx="${i}" aria-label="${meta.name}, ряд ${r}, столбец ${c}${kz.selected === i ? ', выбрано' : ''}"${kz.busy || kz.over ? ' disabled' : ''}>${iconSvg(meta.icon)}</button>`;
+    }).join('');
+  }
+
+  function kzRenderHud() {
+    if (!kz) return;
+    const cfg = kz.cfg;
+    const score = document.getElementById('kz-score');
+    if (score) score.textContent = String(kz.score);
+    const clue = document.getElementById('kz-clue-count');
+    if (clue) clue.textContent = `${Math.min(kz.clue, cfg.clueGoal)}/${cfg.clueGoal}`;
+    const moves = document.getElementById('kz-moves');
+    if (moves) moves.textContent = String(Math.max(0, kz.moves));
+    const fill = document.getElementById('kz-score-fill');
+    if (fill) fill.style.transform = `scaleX(${Math.min(1, kz.score / cfg.target)})`;
+    const msg = document.getElementById('kz-msg');
+    if (msg) msg.textContent = kz.msg;
+    const best = document.getElementById('kz-best');
+    if (best) {
+      const b = state.kuzia[kz.L.id] ? state.kuzia[kz.L.id].best : 0;
+      best.innerHTML = `${starSvg(true)} Рекорд: <b>${Math.max(b, kz.score)}</b>`;
+    }
+    const nose = document.getElementById('kz-nose');
+    if (nose) {
+      nose.disabled = kz.noseUsed || kz.busy || kz.over;
+      const cnt = document.getElementById('kz-nose-count');
+      if (cnt) cnt.textContent = kz.noseUsed ? '0' : '1';
+    }
+  }
+
+  function kzRenderAll() {
+    kzRenderBoard();
+    kzRenderHud();
+  }
+
+  function kzTap(idx) {
+    if (!kz || kz.busy || kz.over) return;
+    if (!Number.isInteger(idx) || idx < 0 || idx >= 36) return;
+    if (kz.nose) { kz.nose = null; kzRenderBoard(); }
+    if (kz.selected == null) {
+      kz.selected = idx;
+      sfx.select();
+      kzRenderAll();
+      return;
+    }
+    if (kz.selected === idx) {
+      kz.selected = null;
+      sfx.click();
+      kzRenderAll();
+      return;
+    }
+    const a = kz.selected;
+    const r1 = Math.floor(a / 6), c1 = a % 6, r2 = Math.floor(idx / 6), c2 = idx % 6;
+    if (Math.abs(r1 - r2) + Math.abs(c1 - c2) !== 1) {
+      kz.selected = idx;
+      sfx.select();
+      kzRenderAll();
+      return;
+    }
+    kz.selected = null;
+    kzTrySwap(a, idx);
+  }
+
+  function kzTrySwap(a, b) {
+    if (!kz || kz.busy || kz.over) return;
+    const board = kz.board;
+    const tmp = board[a];
+    board[a] = board[b];
+    board[b] = tmp;
+    if (!kzFindGroups(board).length) {
+      const back = board[a];
+      board[a] = board[b];
+      board[b] = back;
+      kz.selected = b;
+      kz.msg = 'Нужен ряд из трёх — выберите соседнюю фишку.';
+      sfx.error();
+      kzRenderAll();
+      return;
+    }
+    kz.busy = true;
+    kz.msg = 'Кузя переставляет фишки…';
+    sfx.select();
+    kzRenderAll();
+    const delay = reduceMotion() || lowFxOn() ? 0 : 140;
+    kz.timer = setTimeout(() => {
+      if (kz) kzResolve(b);
+    }, delay);
+  }
+
+  function kzResolve(focus) {
+    if (!kz) return;
+    const cfg = kz.cfg;
+    const board = kz.board;
+    kz.moves = Math.max(0, kz.moves - 1);
+    let cascade = 0;
+    let gained = 0;
+    let bonusMoves = 0;
+    const specials = [];
+    while (cascade < 14) {
+      const groups = kzFindGroups(board);
+      if (!groups.length) break;
+      cascade += 1;
+      const clear = new Set();
+      let lens = 0;
+      let stars = 0;
+      groups.forEach((g) => {
+        const isStar = g.maxRun >= 5 || (g.hasH && g.hasV);
+        const isLens = !isStar && g.maxRun === 4;
+        if (isStar) {
+          stars += 1;
+          for (let i = 0; i < 36; i += 1) if (board[i] === g.type) clear.add(i);
+        } else if (isLens) {
+          lens += 1;
+          const pivot = focus >= 0 && g.cells.has(focus) ? focus : g.cells.values().next().value;
+          const pr = Math.floor(pivot / 6);
+          const pc = pivot % 6;
+          for (let c = 0; c < 6; c += 1) clear.add(pr * 6 + c);
+          for (let r = 0; r < 6; r += 1) clear.add(r * 6 + pc);
+        } else {
+          g.cells.forEach((i) => clear.add(i));
+        }
+      });
+      let pts = clear.size * 30 * cascade;
+      if (lens) pts += 70 * lens;
+      if (stars) pts += 130 * stars;
+      clear.forEach((i) => {
+        if (board[i] === cfg.clueType) kz.clue += 1;
+        board[i] = -1;
+      });
+      kz.score += pts;
+      gained += pts;
+      if (cascade >= 2 && bonusMoves < 3) { kz.moves += 1; bonusMoves += 1; }
+      if (lens && specials.indexOf('Лупа Кузи') < 0) specials.push('Лупа Кузи');
+      if (stars && specials.indexOf('Звезда Кузи') < 0) specials.push('Звезда Кузи');
+      kzGravity(board, kz.rng);
+      focus = -1;
+    }
+    sfx.place(Math.max(1, cascade));
+    if (specials.length) kz.msg = `${specials.join(' и ')}! +${gained} очков${bonusMoves ? `, +${bonusMoves} хода` : ''}`;
+    else if (cascade >= 2) kz.msg = `Серия ×${cascade}: +${gained} очков${bonusMoves ? `, +${bonusMoves} хода` : ''}`;
+    else kz.msg = `Совпадение! +${gained} очков`;
+
+    const won = kz.score >= cfg.target && kz.clue >= cfg.clueGoal;
+    if (won) {
+      kz.busy = true;
+      kz.over = true;
+      kzFinishWin();
+      return;
+    }
+    if (kz.moves <= 0) {
+      kz.busy = true;
+      kz.over = true;
+      kzFinishLose();
+      return;
+    }
+    if (!kzFindMove(board)) {
+      kzShuffle();
+      kz.msg = 'Ходов не осталось — Кузя перемешал фишки.';
+    }
+    kz.busy = false;
+    kzRenderAll();
+  }
+
+  function kzGrantSniff(levelId) {
+    const st = sniffState(levelId, Date.now());
+    if (st.charges >= SNIFF_MAX) return false;
+    const cur = state.sniff[levelId] || { charges: st.charges, nextAt: st.nextAt };
+    cur.charges = Math.min(SNIFF_MAX, st.charges + 1);
+    cur.nextAt = cur.charges >= SNIFF_MAX ? 0 : (cur.nextAt || Date.now() + SNIFF_REGEN);
+    state.sniff[levelId] = cur;
+    return true;
+  }
+
+  function kzStars(score, target) {
+    if (score >= target * 1.5) return 3;
+    if (score >= target * 1.2) return 2;
+    return 1;
+  }
+
+  function kzFinishWin() {
+    if (!kz) return;
+    const level = kz.L;
+    const old = state.kuzia[level.id] || { wins: 0, best: 0, stars: 0, reward: 0 };
+    const stars = kzStars(kz.score, kz.cfg.target);
+    const rewarded = kzGrantSniff(level.id);
+    kz.rewarded = rewarded;
+    kz.rewardFull = !rewarded;
+    state.kuzia[level.id] = {
+      wins: (old.wins || 0) + 1,
+      best: Math.max(old.best || 0, kz.score),
+      stars: Math.max(old.stars || 0, stars),
+      reward: (old.reward || rewarded) ? 1 : 0,
+    };
+    save();
+    sfx.win();
+    fxConfetti(36);
+    kz.msg = 'Дело раскрыто! Кузя довольно урчит.';
+    kzRenderAll();
+    kz.timer = setTimeout(() => {
+      if (kz && kz.L.id === level.id) openKuziaResult(true);
+    }, reduceMotion() ? 80 : 620);
+  }
+
+  function kzFinishLose() {
+    if (!kz) return;
+    sfx.verdictWrong();
+    kz.msg = 'Ходы закончились. Кузя предлагает попробовать ещё.';
+    kzRenderAll();
+    kz.timer = setTimeout(() => {
+      if (kz) openKuziaResult(false);
+    }, reduceMotion() ? 80 : 480);
+  }
+
+  function kzNose() {
+    if (!kz || kz.busy || kz.over) return;
+    if (kz.noseUsed) {
+      sfx.click();
+      toast('Кузин нюх уже использован в этой партии.', '');
+      return;
+    }
+    const move = kzFindMove(kz.board);
+    if (!move) {
+      kzShuffle();
+      kz.msg = 'Ходов не было — Кузя перемешал поле.';
+      kzRenderAll();
+      return;
+    }
+    kz.nose = move;
+    kz.noseUsed = true;
+    kz.selected = null;
+    kz.msg = 'Кузин нюх подсказал: поменяйте две подсвеченные фишки.';
+    sfx.hint();
+    kzRenderAll();
+  }
+
+  function openKuziaResult(win) {
+    if (!kz) return;
+    const level = kz.L;
+    const cfg = kz.cfg;
+    const rec = state.kuzia[level.id] || { wins: 0, best: 0, stars: 0, reward: 0 };
+    const story = kuziaStory(level);
+    const starsHtml = [0, 1, 2].map((i) => starSvg(i < rec.stars)).join('');
+    let html;
+    if (win) {
+      const rewardLine = kz.rewarded
+        ? `Кузя довольно урчит: <b>+1 нюх</b> для дела № ${level.id}.`
+        : 'Запас нюхов Кузи и так полон — зато рекорд сохранён.';
+      html = `<div class="modal-scroll">
+        <div class="modal-head">
+          <span class="modal-kicker">Кузины расследования · Дело № ${level.id}</span>
+          <button class="modal-x" type="button" data-action="close-modal" aria-label="Закрыть">${UI.close}</button>
+        </div>
+        <div class="complete-top kz-result">
+          <span class="seal-badge is-gold">${UI.paw} Победа Кузи</span>
+          <div class="complete-title" id="kz-result-title">Три в ряд раскрыты!</div>
+          <div class="complete-stars" role="img" aria-label="Звёзды: ${rec.stars} из 3">${starsHtml}</div>
+          <div class="stat-row">
+            <span>Очки: <b>${kz.score}</b> из ${cfg.target}</span>
+            <span>Улики: <b>${Math.min(kz.clue, cfg.clueGoal)}</b> из ${cfg.clueGoal}</span>
+            <span>Ходы: <b>${Math.max(0, kz.moves)}</b></span>
+            <span>Рекорд: <b>${rec.best}</b></span>
+          </div>
+          <p class="complete-sub">${rewardLine}</p>
+        </div>
+        <div class="kz-story">
+          <div class="kz-story-head">${UI.paw}<span>Кузя рассказывает</span></div>
+          <h3>${story.title}</h3>
+          <p>${story.text}</p>
+        </div>
+        <div class="complete-actions">
+          <button class="btn btn-primary" type="button" data-action="kz-restart" data-autofocus>${UI.replay} Ещё партия</button>
+          <a class="btn btn-ghost" href="#play/${level.id}">К делу № ${level.id}</a>
+          <a class="btn btn-ghost" href="#archive">В дневник</a>
+        </div>
+      </div>`;
+    } else {
+      html = `<div class="modal-scroll">
+        <div class="modal-head">
+          <span class="modal-kicker">Кузины расследования · Дело № ${level.id}</span>
+          <button class="modal-x" type="button" data-action="close-modal" aria-label="Закрыть">${UI.close}</button>
+        </div>
+        <div class="complete-top kz-result">
+          <span class="seal-badge is-pending">${UI.paw} Ходы закончились</span>
+          <div class="complete-title" id="kz-result-title">Кузя не донюхал</div>
+          <p class="complete-sub">Нужно набрать <b>${cfg.target}</b> очков и собрать <b>${cfg.clueGoal}</b> улик «${KZ_TYPES[cfg.clueType].name}».</p>
+          <div class="stat-row">
+            <span>Очки: <b>${kz.score}</b> из ${cfg.target}</span>
+            <span>Улики: <b>${Math.min(kz.clue, cfg.clueGoal)}</b> из ${cfg.clueGoal}</span>
+          </div>
+        </div>
+        <div class="complete-actions">
+          <button class="btn btn-primary" type="button" data-action="kz-restart" data-autofocus>${UI.replay} Попробовать снова</button>
+          <a class="btn btn-ghost" href="#play/${level.id}">К делу № ${level.id}</a>
+        </div>
+      </div>`;
+    }
+    openModal(html, { className: 'is-wide is-kz-result', labelledBy: 'kz-result-title' });
+  }
+
+  function restartKuzia() {
+    if (currentRoute.name === 'kuzia') render();
+    else if (kz) location.hash = `#kuzia/${kz.L.id}`;
+  }
+
   /* ─────────────── Перетаскивание ─────────────── */
 
   function boxAt(x, y) {
@@ -2564,7 +3311,8 @@
       if (typeof t.isFullscreen === 'function' && t.isFullscreen()) return;
       tgFsAttempts += 1;
       const p = t.requestFullscreen();
-      if (p && typeof p.catch === 'function') p.catch(() => {});
+      if (p && typeof p.then === 'function') p.then(() => { tgLockSwipes(); updateFsButtons(); }, () => {});
+      else tgLockSwipes();
     } catch (err) { tgFsAttempts = 2; }
   }
   function toggleFullscreen() {
@@ -2575,9 +3323,12 @@
           if (typeof t.exitFullscreen === 'function') t.exitFullscreen();
         } else {
           const p = t.requestFullscreen();
-          if (p && typeof p.catch === 'function') p.catch(() => {});
+          if (p && typeof p.then === 'function') p.then(tgLockSwipes, () => {});
+          else tgLockSwipes();
         }
-        setTimeout(updateFsButtons, 60);
+        tgLockSwipes();
+        setTimeout(() => { updateFsButtons(); tgLockSwipes(); }, 60);
+        setTimeout(() => { tgSafeArea(); updateFsButtons(); tgLockSwipes(); }, 350);
         return;
       } catch (err) { /* пробуем браузерный fullscreen */ }
     }
@@ -2651,6 +3402,9 @@
       case 'hint': useHint(); break;
       case 'more': loadMoreList(actEl.dataset.list); break;
       case 'sniff': useSniff(); break;
+      case 'kz-tile': kzTap(Number(actEl.dataset.idx)); break;
+      case 'kz-nose': kzNose(); break;
+      case 'kz-restart': restartKuzia(); break;
       case 'secret': openSecret(actEl); break;
       case 'bonus': openBonus(actEl); break;
       case 'toggle-fullscreen': sfx.click(); toggleFullscreen(); break;
@@ -2701,6 +3455,15 @@
       if (id) return { name: 'play', id };
       return { name: 'cases' };
     }
+    if (name === 'kuzia') {
+      const id = parseInt(parts[1], 10);
+      if (id) return { name: 'kuzia', id };
+      return { name: 'cases' };
+    }
+    if (name === 'newyear') {
+      const n = parseInt(parts[1], 10);
+      return { name: 'newyear', n: n > 0 ? n : 0 };
+    }
     return { name: 'home' };
   }
 
@@ -2711,6 +3474,7 @@
 
   function render() {
     cleanupPlay();
+    cleanupKuzia();
     cleanupLists();
     clearModalDOM();
     document.body.classList.toggle('sound-on', state.sound);
@@ -2718,6 +3482,37 @@
     let route = parseRoute();
     const app = document.getElementById('app');
     if (!app) return;
+
+    if (route.name === 'newyear') {
+      if (!NY_CHAPTERS.length) { location.replace('#archive'); return; }
+      if (route.n && !NY_CHAPTERS.some((c) => c.n === route.n)) { location.replace('#newyear'); return; }
+      if (route.n && !state.newyear[route.n]) { state.newyear[route.n] = true; save(); }
+      currentRoute = route;
+      document.title = (route.n ? `Глава ${route.n} · Новогодние приключения` : 'Новогодние приключения') + ' · Граф Аверин';
+      app.innerHTML = headerHTML('archive') + `<main id="main" tabindex="-1">${newyearHTML(route.n)}</main>`;
+      markPageIn();
+      window.scrollTo(0, 0);
+      syncTgChrome();
+      return;
+    }
+
+    if (route.name === 'kuzia') {
+      const level = LEVELS.find((l) => l.id === route.id);
+      if (!level) { location.replace('#cases'); return; }
+      if (!isUnlocked(level)) {
+        toast('Сначала закройте предыдущее дело — тогда откроются игры этого.', 'bad');
+        location.replace('#cases');
+        return;
+      }
+      currentRoute = route;
+      document.title = `Кузины расследования · ${level.title} · Граф Аверин`;
+      app.innerHTML = headerHTML('cases') + `<main id="main" tabindex="-1">${kuziaHTML(level)}</main>`;
+      markPageIn();
+      setupKuzia(level);
+      window.scrollTo(0, 0);
+      syncTgChrome();
+      return;
+    }
 
     if (route.name === 'play') {
       const level = LEVELS.find((l) => l.id === route.id);
@@ -2779,7 +3574,10 @@
   window.addEventListener('pointercancel', onPointerCancel);
   window.addEventListener('blur', () => { if (drag) onPointerCancel(); });
   window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('focus', tgLockSwipes);
+  window.addEventListener('pageshow', tgLockSwipes);
   window.addEventListener('hashchange', render);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) tgLockSwipes(); });
   document.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
   document.addEventListener('keydown', unlockAudio, { capture: true });
   document.addEventListener('visibilitychange', () => {
