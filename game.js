@@ -34,6 +34,7 @@
     { id: 'kuzia', label: 'Кузины расследования' },
     { id: 'book', label: 'Книга за 300 рассказов' },
     { id: 'cards', label: 'Карточки дел' },
+    { id: 'rating', label: 'Рейтинг сыщиков' },
   ];
   const LEVEL_ART = typeof window.levelArt === 'function' ? window.levelArt : null;
   const KZ_TYPES = [
@@ -77,6 +78,38 @@
     return u && u.id != null ? String(u.id) : '';
   };
   const saveKey = () => (tgUid() ? SAVE_BASE + ':tg:' + tgUid() : SAVE_BASE);
+
+  /* Telegram Serverless: проверенный initData платформа добавляет к вызовам сама.
+     Если endpoint недоступен (браузер, старая версия клиента), возвращаем null —
+     игра продолжает работать на localStorage и CloudStorage. */
+  const tgServerless = () => {
+    const t = tgApp();
+    return t && t.Serverless && typeof t.Serverless.call === 'function' ? t.Serverless : null;
+  };
+  function serverCall(name, payload, timeout = 5000) {
+    const s = tgServerless();
+    if (!s) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      let settled = false;
+      let timer = 0;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      };
+      timer = setTimeout(() => finish(null), timeout);
+      try {
+        s.call(name, payload || {}, (err, result) => {
+          if (err) { finish(null); return; }
+          finish(result && typeof result === 'object' ? result : null);
+        });
+      } catch (err) { finish(null); }
+    });
+  }
+  const escHtml = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
+  ));
   const catName = (cat) => (cat === 'seya' ? 'Сея' : 'Фрида');
   const catGen = (cat) => (cat === 'seya' ? 'Сеи' : 'Фриды');
   const catFull = (cat) => (cat === 'seya' ? 'Сея, рыжая кошка' : 'Фрида, чёрная кошка');
@@ -473,6 +506,7 @@
     paw: solid('<circle cx="5.8" cy="10.2" r="1.8"/><circle cx="9.8" cy="6.4" r="1.8"/><circle cx="14.2" cy="6.4" r="1.8"/><circle cx="18.2" cy="10.2" r="1.8"/><path d="M12 11c-2.5 0-5 2.3-5 4.8 0 1.8 1.5 2.5 3 2.5 1.1 0 1.4-.45 2-.45s.9.45 2 .45c1.5 0 3-.7 3-2.5 0-2.5-2.5-4.8-5-4.8z"/>'),
     scales: line('<path d="M12 3.2v17.6M7 20.8h10M5 7.2h14"/><path d="m5 7.2-3 6.1a3.1 3.1 0 0 0 6 0l-3-6.1zM19 7.2l-3 6.1a3.1 3.1 0 0 0 6 0l-3-6.1z"/><circle cx="12" cy="4.6" r="1" fill="currentColor" stroke="none"/>'),
     replay: line('<path d="M4 4.2v5.6h5.6"/><path d="M4.9 9.8a7.8 7.8 0 1 1 1.3 6.5"/>'),
+    crown: solid('<path d="M3 7.5l4.7 3L12 4.5l4.3 6 4.7-3-1.6 9.1a1 1 0 0 1-1 .8H5.6a1 1 0 0 1-1-.8L3 7.5z"/>'),
     alert: line('<path d="M12 4 3.2 20h17.6L12 4z"/><path d="M12 10v4.2"/><circle cx="12" cy="17" r=".95" fill="currentColor" stroke="none"/>'),
     info: line('<circle cx="12" cy="12" r="9"/><path d="M12 11v5.2"/><circle cx="12" cy="7.6" r=".95" fill="currentColor" stroke="none"/>'),
     home: line('<path d="M4 11.2 12 4.4l8 6.8"/><path d="M6.2 9.8v9.6h11.6V9.8"/><path d="M10 19.4v-5.2h4v5.2"/>'),
@@ -795,6 +829,7 @@
     if (uid) state.uid = uid;
     try { localStorage.setItem(saveKey(), JSON.stringify(state)); } catch (err) { /* ignore */ }
     scheduleTgCloudSave();
+    scheduleServerSave();
   }
 
   /* ─────────────── Облачное сохранение Telegram ─────────────── */
@@ -805,10 +840,10 @@
   let tgCloudQueued = false;
   let tgCloudTimer = 0;
 
-  function scheduleTgCloudSave() {
+  function scheduleTgCloudSave(delay = 600) {
     if (!isTg() || !tgCloudReady) return;
     clearTimeout(tgCloudTimer);
-    tgCloudTimer = setTimeout(tgCloudSave, 600);
+    tgCloudTimer = setTimeout(tgCloudSave, delay);
   }
 
   function tgCloudSave() {
@@ -823,18 +858,17 @@
     items.push(['gt_state_n', String(chunks.length)]);
     let left = items.length;
     tgCloudBusy = true;
+    const doneOne = () => {
+      left -= 1;
+      if (left > 0) return;
+      tgCloudBusy = false;
+      if (tgCloudQueued) { tgCloudQueued = false; tgCloudTimer = setTimeout(tgCloudSave, 1200); }
+    };
     items.forEach(([key, value]) => {
+      let called = false;
       try {
-        t.CloudStorage.setItem(key, value, () => {
-          left -= 1;
-          if (left > 0) return;
-          tgCloudBusy = false;
-          if (tgCloudQueued) { tgCloudQueued = false; tgCloudSave(); }
-        });
-      } catch (err) {
-        left -= 1;
-        if (left === 0) tgCloudBusy = false;
-      }
+        t.CloudStorage.setItem(key, value, () => { if (called) return; called = true; doneOne(); });
+      } catch (err) { if (!called) { called = true; doneOne(); } }
     });
   }
 
@@ -859,6 +893,41 @@
         });
       });
     } catch (err) { done(null); }
+  }
+
+  /* ─────────────── Серверная копия прогресса (Telegram Serverless KV) ─────────────── */
+
+  let serverReady = false;
+  let serverBusy = false;
+  let serverQueued = false;
+  let serverTimer = 0;
+
+  function scheduleServerSave(delay = 900) {
+    if (!isTg() || !serverReady || !tgServerless()) return;
+    clearTimeout(serverTimer);
+    serverTimer = setTimeout(serverSave, delay);
+  }
+
+  function serverSave() {
+    if (!isTg() || !serverReady || !tgServerless()) return;
+    if (serverBusy) { serverQueued = true; return; }
+    serverBusy = true;
+    const payload = { op: 'save', state };
+    serverCall('progress', payload, 7000).then(() => {
+      serverBusy = false;
+      if (serverQueued) { serverQueued = false; serverSave(); }
+    });
+  }
+
+  function flushRemoteSaves() {
+    if (tgCloudReady && isTg() && tgApp() && tgApp().CloudStorage) {
+      clearTimeout(tgCloudTimer);
+      if (!tgCloudBusy) tgCloudSave();
+    }
+    if (serverReady && isTg() && tgServerless()) {
+      clearTimeout(serverTimer);
+      if (!serverBusy) serverSave();
+    }
   }
 
   const tgVer = (v) => {
@@ -2058,6 +2127,7 @@
           </button>
         </div>
       </div>
+      <span class="header-progress" aria-hidden="true"></span>
     </header>`;
   }
 
@@ -2931,6 +3001,101 @@
     openModal(html, { className: 'is-wide', labelledBy: 'ny-complete-title', instant: !!modal });
   }
 
+  /* ─────────────── Рейтинг сыщиков (Telegram Serverless + KV) ─────────────── */
+
+  let ratingReq = 0;
+
+  function ratingSkeletonHTML() {
+    return `<div class="rating-skeleton" role="status" aria-live="polite">
+      <div class="rating-skel-head"><span class="rating-skel-line is-short"></span><span class="rating-skel-pill"></span></div>
+      ${[0, 1, 2, 3, 4].map(() => `<div class="rating-skel-row"><span class="rating-skel-dot"></span><span class="rating-skel-line"></span><span class="rating-skel-pill"></span></div>`).join('')}
+      <span class="sr-only">Загружаем рейтинг сыщиков…</span>
+    </div>`;
+  }
+
+  function ratingRowHTML(row, order) {
+    const raw = String(row.name || 'Сыщик');
+    const name = escHtml(raw);
+    const initial = escHtml((raw.trim().charAt(0) || 'С').toUpperCase());
+    let tone = 0;
+    for (const ch of raw) tone = (tone + ch.charCodeAt(0)) % 6;
+    const top = row.rank <= 3 ? ` is-top is-top-${row.rank}` : '';
+    const medal = row.rank === 1 ? UI.crown || '№ 1' : row.rank === 2 ? '№ 2' : row.rank === 3 ? '№ 3' : String(row.rank);
+    return `<li class="rating-row${row.me ? ' is-me' : ''}${top}" style="--i:${Math.min(order || 0, 12)}">
+      <span class="rating-rank" aria-label="Место ${row.rank}">${medal}</span>
+      <span class="rating-ava" aria-hidden="true" data-tone="${tone}">${initial}</span>
+      <div class="rating-who">
+        <b title="${name}">${name}${row.me ? '<em>вы</em>' : ''}</b>
+        <small>${row.stars} ${pluralWord(row.stars, 'звезда', 'звезды', 'звёзд')} · ${row.secrets} ${pluralWord(row.secrets, 'находка', 'находки', 'находок')}${row.ny ? ` · ${row.ny} новогодних` : ''}</small>
+      </div>
+      <div class="rating-score"><b>${row.closed}</b><span>${pluralWord(row.closed, 'дело', 'дела', 'дел')}</span></div>
+    </li>`;
+  }
+
+  function ratingBoardHTML(data) {
+    const rows = Array.isArray(data.top) ? data.top : [];
+    const me = data.me;
+    const inTop = me && rows.some((r) => r.me);
+    const meRow = me && !inTop ? `<li class="rating-me-sep" aria-hidden="true"><span>ваше место</span></li>${ratingRowHTML(me)}` : '';
+    return `<div class="rating-summary">
+        <div class="rating-pills">
+          <span class="rating-pill"><b>${data.players || 0}</b> ${pluralWord(data.players || 0, 'сыщик', 'сыщика', 'сыщиков')}</span>
+          <span class="rating-pill"><b>${data.totalClosed || 0}</b> ${pluralWord(data.totalClosed || 0, 'дело', 'дела', 'дел')}</span>
+          <span class="rating-pill"><b>${data.totalStars || 0}</b> ${pluralWord(data.totalStars || 0, 'звезда', 'звезды', 'звёзд')}</span>
+        </div>
+        <button class="btn btn-sm btn-ghost rating-refresh" type="button" data-action="refresh-rating">${UI.replay || ''} Обновить</button>
+      </div>
+      ${rows.length
+        ? `<ol class="rating-list">${rows.map((r, i) => ratingRowHTML(r, i)).join('')}${meRow}</ol>`
+        : `<div class="rating-empty"><span class="rating-empty-star" aria-hidden="true">${UI.sparkle}</span><b>Рейтинг пока пуст</b><p>Закройте первое дело — и ваше имя появится в таблице сыщиков.</p></div>`}
+      <p class="rating-note">${UI.sparkle || ''} Рейтинг обновляется после каждого сохранения. В таблице — первые 50 сыщиков по числу закрытых дел, звёздам и находкам.</p>`;
+  }
+
+  function ratingFallbackHTML() {
+    const closed = closedCount();
+    const stars = starsTotal();
+    const secrets = secretsFoundCount();
+    const bonuses = bonusesFoundCount();
+    return `<div class="rating-offline">
+      <span class="rating-offline-ico" aria-hidden="true">${UI.lock || ''}</span>
+      <div>
+        <b>Рейтинг доступен в Telegram Mini App</b>
+        <p>Откройте игру через бота <b>@Averin_Game_bot</b>: сервер проверит Telegram ID и добавит ваши дела в общую таблицу.</p>
+        <div class="rating-pills is-local">
+          <span class="rating-pill"><b>${closed}</b> ${pluralWord(closed, 'дело', 'дела', 'дел')}</span>
+          <span class="rating-pill"><b>${stars}</b> ${pluralWord(stars, 'звезда', 'звезды', 'звёзд')}</span>
+          <span class="rating-pill"><b>${secrets}</b> ${pluralWord(secrets, 'находка', 'находки', 'находок')}</span>
+          <span class="rating-pill"><b>${bonuses}</b> ${pluralWord(bonuses, 'секрет', 'секрета', 'секретов')}</span>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function ratingErrorHTML() {
+    return `<div class="rating-empty is-error">
+      <span class="rating-empty-star" aria-hidden="true">${UI.sparkle}</span>
+      <b>Не удалось получить рейтинг</b>
+      <p>Сервер не ответил. Проверьте соединение и попробуйте ещё раз.</p>
+      <button class="btn btn-sm btn-primary" type="button" data-action="refresh-rating">Повторить</button>
+    </div>`;
+  }
+
+  function loadRating() {
+    const board = document.querySelector('[data-rating]');
+    if (!board) return;
+    const panel = board.closest('.archive-panel');
+    if (panel && panel.hidden) return;
+    if (!isTg() || !tgServerless()) { board.innerHTML = ratingFallbackHTML(); return; }
+    const token = ++ratingReq;
+    board.innerHTML = ratingSkeletonHTML();
+    serverCall('leaderboard', {}, 7000).then((res) => {
+      if (token !== ratingReq) return;
+      const cur = document.querySelector('[data-rating]');
+      if (!cur) return;
+      cur.innerHTML = res && Array.isArray(res.top) ? ratingBoardHTML(res) : ratingErrorHTML();
+    });
+  }
+
   function archiveHTML(tab) {
     const active = ARCHIVE_TABS.some((t) => t.id === tab) ? tab : 'lore';
     const closed = closedCount();
@@ -2995,7 +3160,7 @@
           <div>
             <p class="eyebrow" style="color:#8a6432">Дневник сыщика</p>
             <h1 class="archive-title">Записки о делах</h1>
-            <p class="archive-lead">Шесть разделов дневника: находки Кузи, 20 секретов Сеи и Фриды, выводы сыщика по книге, партии в «Кузины расследования», роман в 300 многостраничных рассказах и карточки дел. Переключайте вкладки — всё, что найдено, собрано и разгадано, остаётся под рукой.</p>
+            <p class="archive-lead">Семь разделов дневника: находки Кузи, 20 секретов Сеи и Фриды, выводы сыщика по книге, партии в «Кузины расследования», роман в 300 многостраничных рассказах, карточки дел и живой рейтинг сыщиков. Переключайте вкладки — всё, что найдено, собрано и разгадано, остаётся под рукой.</p>
           </div>
           <div class="archive-stats">
             ${stats.map((s) => `<div class="archive-stat"><b>${s[0]}</b><span>${s[1]}</span></div>`).join('')}
@@ -3026,6 +3191,9 @@
           ${unlockedForCards.length
             ? `<div class="case-card-grid" data-list="cards" data-shown="${cardsShown}">${cardTiles}</div>${cardsMoreHTML(cardsShown, unlockedForCards.length)}`
             : `<div class="case-card-empty"><span class="case-card-empty-ico">${UI.lock}</span><p><b>Карточек пока нет.</b> Пройдите комнату первого дела — и карточка появится здесь.</p></div>`}`)}
+        ${panel('rating', 'Рейтинг сыщиков', `
+          <div class="section-head"><h2>Рейтинг сыщиков</h2><p>Живая таблица Telegram-игроков: закрытые дела, звёзды и находки. Сводка хранится в защищённом serverless-хранилище (KV) и привязана к проверенному Telegram ID.</p></div>
+          <div class="rating-board" data-rating>${ratingSkeletonHTML()}</div>`)}
         <div class="archive-reset">
           <p>Хотите пройти все дела заново?</p>
           <button class="link-btn" type="button" data-action="reset-progress">Сбросить прогресс</button>
@@ -3260,6 +3428,7 @@
     });
     centerActiveArchiveTab();
     currentRoute = { name: 'archive', tab };
+    if (tab === 'rating') loadRating();
     const hash = tab === 'lore' ? '#archive' : `#archive/${tab}`;
     if (location.hash !== hash) history.replaceState(null, '', hash);
     main.scrollTop = 0;
@@ -3313,6 +3482,7 @@
 
   function setupLists() {
     cleanupLists();
+    loadRating();
     const moreEls = $$('[data-more]');
     if (!moreEls.length || typeof IntersectionObserver !== 'function') return;
     const root = document.getElementById('main');
@@ -5436,6 +5606,7 @@
       case 'ny-restart-memory': sfx.click(); restartMemory(); break;
       case 'open-ny-completion': sfx.click(); openNyCompletion(Number(actEl.dataset.n)); break;
       case 'archive-tab': sfx.click(); openArchiveTab(actEl.dataset.tab); break;
+      case 'refresh-rating': sfx.click(); loadRating(); break;
       case 'card-open': openCardModal(actEl.dataset.level); break;
       case 'secret': openSecret(actEl); break;
       case 'bonus': openBonus(actEl); break;
@@ -5540,9 +5711,54 @@
     return { name: 'home' };
   }
 
+  let mainScrollRaf = 0;
+  function updateScrollProgress() {
+    mainScrollRaf = 0;
+    const bar = document.querySelector('.header-progress');
+    const main = document.getElementById('main');
+    if (!bar || !main) return;
+    const max = main.scrollHeight - main.clientHeight;
+    const p = max > 4 ? Math.min(1, Math.max(0, main.scrollTop / max)) : 0;
+    bar.style.transform = `scaleX(${p.toFixed(4)})`;
+    bar.classList.toggle('is-on', p > 0.004);
+  }
+  function scheduleScrollProgress() {
+    if (!mainScrollRaf) mainScrollRaf = requestAnimationFrame(updateScrollProgress);
+  }
+
   function markPageIn() {
     const page = document.querySelector('#app .page');
     if (page) page.classList.add('is-page-in');
+    scheduleScrollProgress();
+  }
+
+  // Плавный переход между разделами через View Transitions API (если доступен).
+  const routeKeyOf = (r) => (r ? [r.name, r.tab || '', r.id || '', r.n || '', r.stage || '', r.page || ''].join(':') : '');
+  let vtSeq = 0;
+  function renderRoute() {
+    const next = parseRoute();
+    const prev = currentRoute || { name: 'home' };
+    const bothBook = prev.name === 'book' && next.name === 'book';
+    const canVt = typeof document.startViewTransition === 'function'
+      && !lowFxOn() && !document.hidden && !bothBook
+      && routeKeyOf(prev) !== routeKeyOf(next)
+      && !!document.querySelector('#app .page');
+    if (!canVt) { render(); return; }
+    const root = document.documentElement;
+    const seq = ++vtSeq;
+    root.classList.add('is-vt');
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (seq === vtSeq) root.classList.remove('is-vt');
+    };
+    const safety = setTimeout(finish, 900);
+    try {
+      const tr = document.startViewTransition(() => { render(); });
+      if (tr && tr.finished && tr.finished.then) tr.finished.then(() => { clearTimeout(safety); finish(); }, () => { clearTimeout(safety); finish(); });
+      else { clearTimeout(safety); finish(); }
+    } catch (err) { clearTimeout(safety); finish(); render(); }
   }
 
   function render() {
@@ -5736,13 +5952,33 @@
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('focus', tgLockSwipes);
   window.addEventListener('pageshow', tgLockSwipes);
-  window.addEventListener('hashchange', render);
+  window.addEventListener('hashchange', renderRoute);
+  window.addEventListener('resize', () => {
+    scheduleScrollProgress();
+    centerActiveArchiveTab();
+  });
+  document.addEventListener('scroll', (e) => {
+    if (e.target && e.target.id === 'main') scheduleScrollProgress();
+  }, true);
+
+  // Подсветка карточек под курсором: лёгкий блик следует за указателем (только мышь/трекпад).
+  const fineHover = () => !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches);
+  document.addEventListener('pointermove', (e) => {
+    if (!e.target || !e.target.closest || !fineHover()) return;
+    const card = e.target.closest('.feature, a.dossier');
+    if (!card) return;
+    const r = card.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    card.style.setProperty('--mx', (((e.clientX - r.left) / r.width) * 100).toFixed(1) + '%');
+    card.style.setProperty('--my', (((e.clientY - r.top) / r.height) * 100).toFixed(1) + '%');
+  }, { passive: true });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tgLockSwipes(); });
   document.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
   document.addEventListener('keydown', unlockAudio, { capture: true });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       save();
+      flushRemoteSaves();
       stopMusic();
     } else {
       ensureMusic();
@@ -5771,25 +6007,77 @@
     syncTgChrome();
   }
 
-  // В Telegram сначала подтягиваем облачное сохранение, затем рисуем экран
-  if (isTg() && tgApp().CloudStorage) {
+  // В Telegram сначала подтягиваем облако и serverless-копию, затем рисуем экран.
+  // Если хранилище ответило позже таймаута, более свежий прогресс применяется
+  // с перерисовкой, а не только в памяти (иначе UI расходился бы с state).
+  if (isTg() && (tgApp().CloudStorage || tgServerless())) {
+    const canCloud = !!tgApp().CloudStorage;
+    const canServer = !!tgServerless();
     let started = false;
-    const start = () => { if (started) return; started = true; startApp(); };
-    const fallback = setTimeout(() => { tgCloudReady = true; start(); }, 1800);
-    tgCloudLoad((cloud) => {
-      const cloudState = cloud && typeof cloud === 'object' ? sanitizeState(cloud) : null;
+    let cloudDone = !canCloud;
+    let serverDone = !canServer;
+    let fallback = 0;
+    const remote = { cloud: null, server: null };
+
+    const adopt = (raw) => {
+      if (!raw || typeof raw !== 'object') return false;
+      const incoming = sanitizeState(raw);
       const myUid = tgUid();
-      const owned = !cloudState || !myUid || !cloudState.uid || cloudState.uid === myUid;
-      if (cloudState && owned && cloudState.ts > (Number(state.ts) || 0)) {
-        if (myUid) cloudState.uid = myUid;
-        state = cloudState;
-        try { localStorage.setItem(saveKey(), JSON.stringify(state)); } catch (err) { /* ignore */ }
-      }
-      tgCloudReady = true;
+      if (myUid && incoming.uid && incoming.uid !== myUid) return false;
+      if ((Number(incoming.ts) || 0) <= (Number(state.ts) || 0)) return false;
+      if (myUid) incoming.uid = myUid;
+      state = incoming;
+      try { localStorage.setItem(saveKey(), JSON.stringify(state)); } catch (err) { /* ignore */ }
+      return true;
+    };
+
+    const pushIfLocalNewer = () => {
+      const localTs = Number(state.ts) || 0;
+      if (canCloud && localTs > (Number(remote.cloud && remote.cloud.ts) || 0)) scheduleTgCloudSave(0);
+      if (canServer && localTs > (Number(remote.server && remote.server.ts) || 0)) scheduleServerSave(0);
+    };
+
+    const start = () => {
+      if (started) return;
+      started = true;
       clearTimeout(fallback);
+      startApp();
+      pushIfLocalNewer();
+    };
+
+    const settle = (source, raw) => {
+      if (source === 'cloud') { cloudDone = true; tgCloudReady = true; }
+      else { serverDone = true; serverReady = true; }
+      const incoming = raw && typeof raw === 'object' ? raw : null;
+      remote[source] = incoming;
+      const applied = incoming ? adopt(incoming) : false;
+
+      if (!started) {
+        if (cloudDone && serverDone) start();
+        return;
+      }
+      if (applied) {
+        if (modal) closeModal(true);
+        render();
+        toast(source === 'cloud' ? 'Прогресс восстановлен из облака Telegram.' : 'Прогресс восстановлен с сервера.', 'good');
+      }
+      pushIfLocalNewer();
+    };
+
+    fallback = setTimeout(() => {
+      if (started) return;
+      // Не блокируем запуск навсегда: разрешаем сохранение, поздний ответ обработает settle().
+      tgCloudReady = true;
+      serverReady = true;
       start();
-      if (!cloudState || cloudState.ts < (Number(state.ts) || 0)) tgCloudSave();
-    });
+    }, 1800);
+
+    if (canCloud) tgCloudLoad((cloud) => settle('cloud', cloud));
+    if (canServer) {
+      serverCall('progress', { op: 'load' }, 6500).then((res) => {
+        settle('server', res && res.progress && typeof res.progress === 'object' ? res.progress : null);
+      });
+    }
   } else {
     startApp();
   }

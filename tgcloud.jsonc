@@ -1,10 +1,14 @@
 {
   "static": {
     "source": "dist",
+    "immutable": ["/app/*"],
     "headers": [
       { "path": "/sw.js", "set": { "Cache-Control": "no-cache" } },
       { "path": "/index.html", "set": { "Cache-Control": "no-cache" } },
-      { "path": "/", "set": { "Cache-Control": "no-cache" } }
+      { "path": "/", "set": { "Cache-Control": "no-cache" } },
+      { "path": "/manifest.webmanifest", "set": { "Cache-Control": "no-cache" } },
+      { "path": "/assets/*", "set": { "Cache-Control": "public, max-age=604800" } },
+      { "path": "/fonts/*", "set": { "Cache-Control": "public, max-age=2592000" } }
     ]
   }
 }

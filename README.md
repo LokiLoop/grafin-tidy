@@ -25,15 +25,22 @@
 В Mini App учтены нативные элементы Telegram: тема и цвет шапки, safe-area и content safe-area (вырез, статус-бар), полноэкранный режим (версии 8.0+), кнопка «Назад» (закрывает окно → с игры ведёт к делам → с дел на главную), главная кнопка в списке дел (на главной нативная кнопка скрыта, чтобы не дублировать «Начать расследование» в шапке-герое), подтверждение закрытия и постоянная блокировка вертикальных свайпов (`disableVerticalSwipes`, повторно применяется после входа/выхода из полноэкранного режима и возврата из фона), чтобы игра не сворачивалась и не закрывалась свайпом, тактильная отдача (отключается в настройках), маршруты из `start_param` (`play_<id>`, `kuzia_<id>`, `newyear`, `ny_<n>`, `cases`, `archive`). Без параметра игра открывает следующее незакрытое дело, а в браузере — главную.
 
 Бот и само приложение работают на **Telegram Serverless** (без своего сервера):
-- `tgcloud/handlers/message.js` — ответы на /start и /help;
-- `tgcloud.jsonc` — хостинг статики из `dist/` на `https://app<id>.tgcloud.ai/`;
-- `tgcloud/schema.js` — пустая схема (база не нужна: прогресс в localStorage + Telegram CloudStorage).
+- `tgcloud/handlers/message.js` — ответы на /start, /help, /rating и /top;
+- `tgcloud/endpoints/progress.js` — прогресс в KV (`grafin:progress:<uid>`): чтение и запись с CAS-повтором, проверкой `ts` и лимитом 63 КБ; `ctx.initData.user` проверен платформой, `initDataUnsafe` серверу не доверяет;
+- `tgcloud/endpoints/leaderboard.js`, `tgcloud/lib/players.js` — рейтинг сыщиков в KV (`grafin:player:<uid>`): только закрытые дела, имя маскируется (`Иван П.`), топ-50, своя строка и итоги;
+- `tgcloud.jsonc` — хостинг статики из `dist/` на `https://app<id>.tgcloud.ai/` с вечным кешем для `/app/*` (файлы с контент-хэшем);
+- `tgcloud/schema.js` — пустая схема (SQL-база не нужна: KV + Telegram CloudStorage);
+- `scripts/build.mjs` — минификация JS/CSS через esbuild, контент-хэши в `app/*`, перезапись `index.html` и генерация `sw.js` со списком precache.
+
+В Telegram при запуске прогресс подтягивается из облака и serverless-KV (ожидание до 1,8 с, при более позднем ответе — применение и перерисовка), изменения уходят в оба хранилища; вне Telegram работает `localStorage`, а рейтинг показывает подсказку открыть игру через бота. В дневнике — вкладка «Рейтинг сыщиков».
 
 Деплой после изменений:
 
 ```
 npm run deploy        # сборка dist/ + tgcloud push
 ```
+
+Или пошагово: `npm run build`, затем `tgcloud push`.
 
 Первый раз нужен CLI-токен: @BotFather → @Averin_Game_bot → Serverless → CLI Access → Access token (формат `app<id>:<секрет>`), затем `npx tgcloud login` (или переменная `TGCLOUD_TOKEN`). Адрес приложения печатает `push`; после изменения адреса его нужно прописать в `APP_URL` в `tgcloud/handlers/message.js` и в кнопке меню бота.
 
@@ -52,10 +59,10 @@ npm run deploy        # сборка dist/ + tgcloud push
 ## Локально
 
 ```
-python3 -m http.server 4173 --bind 0.0.0.0
+npm run build && python3 -m http.server 4173 --bind 0.0.0.0 --directory dist
 ```
 
-Открыть: `http://localhost:4173/`.
+Открыть: `http://localhost:4173/`. Для правки исходников без сборки можно поднять `python3 -m http.server 4173` из корня проекта, но серверный API и PWA-кеш с хэшами работают только в собранной версии и в Telegram.
 
 ## Структура
 
@@ -75,5 +82,5 @@ python3 -m http.server 4173 --bind 0.0.0.0
 - `icons.js`, `rooms.js`, `rooms-extra.js` — SVG-иконки предметов и 10 комнат.
 - `manifest.webmanifest`, `sw.js` — PWA-манифест и офлайн-кеш.
 - `assets/` — обложки, иконки, заставки для iPhone; `fonts/` — локальные шрифты.
-- `tgcloud/`, `tgcloud.jsonc`, `scripts/build.sh` — Telegram Serverless: бот и хостинг Mini App.
+- `tgcloud/`, `tgcloud.jsonc`, `scripts/build.mjs` — Telegram Serverless: бот, KV-эндпоинты, рейтинг, сборка и хостинг Mini App.
 - `start.sh` — локальный сервер для компьютера/iPhone по Wi-Fi.
