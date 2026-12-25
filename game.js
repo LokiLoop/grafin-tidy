@@ -16,6 +16,7 @@
   const TOTAL_ITEMS = LEVELS.reduce((sum, l) => sum + l.items.length, 0);
   const STARS_MAX = LEVELS.length * 3;
   const MOTES = [[14, 30, 0.0, 5.2], [26, 62, 1.1, 6.4], [41, 24, 2.2, 4.8], [55, 70, 0.7, 7.0], [68, 34, 1.8, 5.6], [79, 58, 2.9, 6.1], [88, 26, 0.4, 5.0], [33, 82, 2.4, 6.8], [61, 16, 1.5, 5.4], [9, 74, 3.1, 6.6]];
+  const LIST_BATCH = 12;
   const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const IS_STANDALONE = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
@@ -517,6 +518,44 @@
   function reduceMotion() {
     return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
+  const lowFxOn = () => document.documentElement.classList.contains('low-fx');
+  function initPerfGuard() {
+    const html = document.documentElement;
+    if (lowFxOn()) return;
+    if (reduceMotion()) { html.classList.add('low-fx'); return; }
+    try {
+      const c = navigator.connection;
+      const mem = Number(navigator.deviceMemory) || 0;
+      const cores = Number(navigator.hardwareConcurrency) || 0;
+      if ((c && (c.saveData || c.effectiveType === 'slow-2g' || c.effectiveType === '2g')) || (mem && mem <= 4) || (cores && cores <= 2)) {
+        html.classList.add('low-fx');
+        return;
+      }
+    } catch (err) { /* ignore */ }
+    if (typeof requestAnimationFrame !== 'function') return;
+    let winStart = 0;
+    let frames = 0;
+    let slowWindows = 0;
+    let okWindows = 0;
+    let windows = 0;
+    const sample = (t) => {
+      if (document.hidden) { winStart = 0; requestAnimationFrame(sample); return; }
+      if (!winStart) { winStart = t; frames = 0; }
+      frames += 1;
+      const elapsed = t - winStart;
+      if (elapsed >= 1200) {
+        const fps = (frames * 1000) / elapsed;
+        winStart = t;
+        frames = 0;
+        windows += 1;
+        if (fps < 42) { slowWindows += 1; okWindows = 0; } else { slowWindows = 0; okWindows += 1; }
+        if (slowWindows >= 2) { html.classList.add('low-fx'); return; }
+        if (okWindows >= 3 || windows >= 8) return;
+      }
+      requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  }
 
   function makeReverbIR(ctx, seconds, decay) {
     const rate = ctx.sampleRate;
@@ -842,6 +881,7 @@
 
   function fxBurstAt(x, y, colors, count = 8, spread = 42) {
     if (reduceMotion()) return;
+    if (lowFxOn()) count = Math.min(count, 6);
     const root = fxRoot();
     for (let i = 0; i < count; i += 1) {
       const s = document.createElement('span');
@@ -873,6 +913,7 @@
 
   function fxConfetti(count = 40) {
     if (reduceMotion()) return;
+    if (lowFxOn()) count = Math.min(count, 20);
     const root = fxRoot();
     const colors = ['#e8c583', '#c7974c', '#8d3140', '#2f6a54', '#bfe6ef', '#fbf4e6', '#e9bfd2'];
     for (let i = 0; i < count; i += 1) {
@@ -940,6 +981,7 @@
   let selectedId = null;
   let play = null;
   let currentRoute = { name: 'home' };
+  let listObs = null;
 
   function clearModalDOM() {
     clearTimeout(modalCloseTimer);
@@ -1341,6 +1383,7 @@
   }
 
   function ambientHTML(kind) {
+    if (lowFxOn()) return '';
     const dark = kind === 'home' || kind === 'cases';
     const dust = [];
     for (let i = 0; i < (dark ? 12 : 8); i++) {
@@ -1366,7 +1409,7 @@
     const stars = [[8, 16, 0, 3.2], [15, 74, 1.4, 2.7], [27, 34, 2.1, 3.8], [43, 11, 0.8, 2.9], [57, 66, 2.6, 3.4], [69, 21, 1.9, 3.0], [81, 49, 0.4, 3.6], [91, 79, 2.8, 2.6], [36, 89, 1.2, 3.3], [63, 87, 2.4, 2.5]];
     return `<div class="page page-home">
       ${ambientHTML('home')}
-      <div class="home-stars" aria-hidden="true">${stars.map(([x, y, d, du]) => `<span style="left:${x}%;top:${y}%;--d:-${d}s;--du:${du}s"></span>`).join('')}</div>
+      ${lowFxOn() ? '' : `<div class="home-stars" aria-hidden="true">${stars.map(([x, y, d, du]) => `<span style="left:${x}%;top:${y}%;--d:-${d}s;--du:${du}s"></span>`).join('')}</div>`}
       <section class="hero">
         <div class="hero-copy">
           <p class="eyebrow">Уютный детектив по мотивам «Графа Аверина»</p>
@@ -1480,6 +1523,7 @@
   function casesHTML() {
     const closed = closedCount();
     const pct = Math.round((closed / LEVELS.length) * 100);
+    const shown = Math.min(LIST_BATCH, LEVELS.length);
     return `<div class="page page-cases">
       ${ambientHTML('cases')}
       <div class="cases">
@@ -1499,13 +1543,71 @@
             </div>
           </div>
         </div>
-        <div class="cases-grid">${LEVELS.map(dossierHTML).join('')}</div>
+        <div class="cases-grid" data-list="cases" data-shown="${shown}">${LEVELS.slice(0, shown).map(dossierHTML).join('')}</div>
+        ${listMoreHTML('cases', shown)}
       </div>
       ${footerHTML(false)}
     </div>`;
   }
 
   /* ─────────────── Разметка: дневник ─────────────── */
+
+  function loreCardHTML(L) {
+    const s = L.secret;
+    if (state.secrets[L.id]) {
+      return `<article class="lore-card">
+        <div class="lore-kicker"><span>Находка Кузи · Дело № ${L.id}</span><b>В дневнике</b></div>
+        <h3 class="lore-title">${s.title}</h3>
+        <p class="lore-text">${s.text}</p>
+        <div class="lore-source">${s.source}</div>
+      </article>`;
+    }
+    return `<article class="lore-card is-locked">
+      <div class="lore-kicker"><span>Тайник · Дело № ${L.id}</span><span>не найден</span></div>
+      <h3 class="lore-title">${L.title}</h3>
+      <p class="lore-text" style="padding-right:44px">Тайник ещё не найден. Загляните в тёмные углы комнаты — там мерцает звёздочка.</p>
+      <div class="lore-source">Награда: заметка в дневнике сыщика</div>
+      <span class="lore-seal" aria-hidden="true">?</span>
+    </article>`;
+  }
+
+  function verdictCardHTML(L) {
+    const res = state.results[L.id];
+    const v = L.verdict;
+    if (!res) {
+      return `<article class="verdict-card is-locked">
+        <div class="verdict-top"><span class="verdict-no">№ ${L.id}</span><span class="verdict-case">${L.title}</span><span class="verdict-status is-empty">Нет данных</span></div>
+        <p class="verdict-locked-text">Сначала наведите порядок в комнате — и здесь появится вопрос сыщика с верным выводом и цитатой из романа.</p>
+      </article>`;
+    }
+    if (!res.deduction.correct) {
+      const replaying = !!state.attempts[L.id];
+      const action = replaying
+        ? `<a class="btn btn-ghost btn-sm" href="#play/${L.id}">Продолжить переигровку ${UI.arrowRight}</a>`
+        : `<a class="btn btn-primary btn-sm" href="#play/${L.id}">Сделать вывод ${UI.arrowRight}</a>`;
+      return `<article class="verdict-card is-locked">
+        <div class="verdict-top"><span class="verdict-no">№ ${L.id}</span><span class="verdict-case">${L.title}</span><span class="verdict-status is-wait">Остался вывод</span></div>
+        <p class="verdict-q">${v.question}</p>
+        <p class="verdict-locked-text">${replaying ? 'Комната убрана, но вы начали переигровку. Завершите её, чтобы вернуться к выводу сыщика.' : 'Комната убрана, но вывод ещё не сделан. Вернитесь к делу и выберите верную версию.'}</p>
+        ${action}
+      </article>`;
+    }
+    return `<article class="verdict-card">
+      <div class="verdict-top"><span class="verdict-no">№ ${L.id}</span><span class="verdict-case">${L.title}</span><span class="verdict-status is-good">Дело закрыто</span></div>
+      <p class="verdict-q">${v.question}</p>
+      <div class="verdict-answer">${UI.check}<span>${v.options[v.answer].t}</span></div>
+      <p class="verdict-explain">${v.explain}</p>
+      <blockquote class="verdict-quote">«${v.quote}»<cite>${v.quoteSource}</cite></blockquote>
+    </article>`;
+  }
+
+  function listMoreHTML(kind, shown) {
+    if (shown >= LEVELS.length) return '';
+    return `<div class="list-more" data-more="${kind}">
+      <span aria-live="polite">Показано ${shown} из ${LEVELS.length}</span>
+      <button class="btn btn-ghost btn-sm" type="button" data-action="more" data-list="${kind}">Показать ещё</button>
+    </div>`;
+  }
 
   function archiveHTML() {
     const closed = closedCount();
@@ -1519,24 +1621,6 @@
       [errors, 'промахи'],
     ];
 
-    const loreCards = LEVELS.map((L) => {
-      const s = L.secret;
-      if (state.secrets[L.id]) {
-        return `<article class="lore-card">
-          <div class="lore-kicker"><span>Находка Кузи · Дело № ${L.id}</span><b>В дневнике</b></div>
-          <h3 class="lore-title">${s.title}</h3>
-          <p class="lore-text">${s.text}</p>
-          <div class="lore-source">${s.source}</div>
-        </article>`;
-      }
-      return `<article class="lore-card is-locked">
-        <div class="lore-kicker"><span>Тайник · Дело № ${L.id}</span><span>не найден</span></div>
-        <h3 class="lore-title">${L.title}</h3>
-        <p class="lore-text" style="padding-right:44px">Тайник ещё не найден. Загляните в тёмные углы комнаты — там мерцает звёздочка.</p>
-        <div class="lore-source">Награда: заметка в дневнике сыщика</div>
-        <span class="lore-seal" aria-hidden="true">?</span>
-      </article>`;
-    }).join('');
 
     const bonusFound = bonusesFoundCount();
     const bonusCards = BONUSES.map((b) => {
@@ -1567,35 +1651,10 @@
       </article>`;
     }).join('');
 
-    const verdictCards = LEVELS.map((L) => {
-      const res = state.results[L.id];
-      const v = L.verdict;
-      if (!res) {
-        return `<article class="verdict-card is-locked">
-          <div class="verdict-top"><span class="verdict-no">№ ${L.id}</span><span class="verdict-case">${L.title}</span><span class="verdict-status is-empty">Нет данных</span></div>
-          <p class="verdict-locked-text">Сначала наведите порядок в комнате — и здесь появится вопрос сыщика с верным выводом и цитатой из романа.</p>
-        </article>`;
-      }
-      if (!res.deduction.correct) {
-        const replaying = !!state.attempts[L.id];
-        const action = replaying
-          ? `<a class="btn btn-ghost btn-sm" href="#play/${L.id}">Продолжить переигровку ${UI.arrowRight}</a>`
-          : `<a class="btn btn-primary btn-sm" href="#play/${L.id}">Сделать вывод ${UI.arrowRight}</a>`;
-        return `<article class="verdict-card is-locked">
-          <div class="verdict-top"><span class="verdict-no">№ ${L.id}</span><span class="verdict-case">${L.title}</span><span class="verdict-status is-wait">Остался вывод</span></div>
-          <p class="verdict-q">${v.question}</p>
-          <p class="verdict-locked-text">${replaying ? 'Комната убрана, но вы начали переигровку. Завершите её, чтобы вернуться к выводу сыщика.' : 'Комната убрана, но вывод ещё не сделан. Вернитесь к делу и выберите верную версию.'}</p>
-          ${action}
-        </article>`;
-      }
-      return `<article class="verdict-card">
-        <div class="verdict-top"><span class="verdict-no">№ ${L.id}</span><span class="verdict-case">${L.title}</span><span class="verdict-status is-good">Дело закрыто</span></div>
-        <p class="verdict-q">${v.question}</p>
-        <div class="verdict-answer">${UI.check}<span>${v.options[v.answer].t}</span></div>
-        <p class="verdict-explain">${v.explain}</p>
-        <blockquote class="verdict-quote">«${v.quote}»<cite>${v.quoteSource}</cite></blockquote>
-      </article>`;
-    }).join('');
+
+    const shown = Math.min(LIST_BATCH, LEVELS.length);
+    const loreCards = LEVELS.slice(0, shown).map(loreCardHTML).join('');
+    const verdictCards = LEVELS.slice(0, shown).map(verdictCardHTML).join('');
 
     return `<div class="page page-archive">
       ${ambientHTML('archive')}
@@ -1616,11 +1675,13 @@
         </section>
         <section class="archive-section" aria-label="Находки Кузи">
           <div class="section-head"><h2>Находки Кузи</h2><p>Тайники, спрятанные в комнатах: ${secrets} из ${LEVELS.length} найдено</p></div>
-          <div class="lore-grid">${loreCards}</div>
+          <div class="lore-grid" data-list="lore" data-shown="${shown}">${loreCards}</div>
+          ${listMoreHTML('lore', shown)}
         </section>
         <section class="archive-section" aria-label="Выводы сыщика">
           <div class="section-head"><h2>Выводы сыщика</h2><p>Верные версии и цитаты из романа: ${closed} из ${LEVELS.length} дел закрыто</p></div>
-          <div class="verdict-list">${verdictCards}</div>
+          <div class="verdict-list" data-list="verdict" data-shown="${shown}">${verdictCards}</div>
+          ${listMoreHTML('verdict', shown)}
         </section>
         <div class="archive-reset">
           <p>Хотите пройти все дела заново?</p>
@@ -1629,6 +1690,64 @@
       </div>
       ${footerHTML(true)}
     </div>`;
+  }
+
+  /* ─────────────── Ленивая подгрузка списков дел и дневника ─────────────── */
+
+  function listCardHTML(kind, L) {
+    if (kind === 'cases') return dossierHTML(L);
+    if (kind === 'lore') return loreCardHTML(L);
+    return verdictCardHTML(L);
+  }
+
+  function cleanupLists() {
+    if (listObs) {
+      try { listObs.disconnect(); } catch (err) { /* ignore */ }
+      listObs = null;
+    }
+  }
+
+  function loadMoreList(kind) {
+    const list = kind ? document.querySelector(`[data-list="${kind}"]`) : null;
+    if (!list || !LEVELS.length) return false;
+    const start = Number(list.dataset.shown) || 0;
+    if (start >= LEVELS.length) return false;
+    const end = Math.min(LEVELS.length, start + LIST_BATCH);
+    let html = '';
+    for (let i = start; i < end; i += 1) html += listCardHTML(kind, LEVELS[i]);
+    list.insertAdjacentHTML('beforeend', html);
+    list.dataset.shown = String(end);
+    const more = document.querySelector(`[data-more="${kind}"]`);
+    if (more) {
+      const done = end >= LEVELS.length;
+      const count = more.querySelector('span');
+      if (count) count.textContent = `Показано ${end} из ${LEVELS.length}`;
+      if (done) {
+        more.classList.add('is-done');
+        const btn = more.querySelector('button');
+        if (btn) btn.remove();
+        if (listObs) { try { listObs.unobserve(more); } catch (err) { /* ignore */ } }
+      }
+    }
+    return end < LEVELS.length;
+  }
+
+  function setupLists() {
+    cleanupLists();
+    const moreEls = $$('[data-more]');
+    if (!moreEls.length || typeof IntersectionObserver !== 'function') return;
+    const root = document.getElementById('main');
+    if (!root) return;
+    listObs = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const more = entry.target;
+        if (!loadMoreList(more.dataset.more) && listObs) {
+          try { listObs.unobserve(more); } catch (err) { /* ignore */ }
+        }
+      }
+    }, { root, rootMargin: '900px 0px' });
+    moreEls.forEach((el) => listObs.observe(el));
   }
 
   /* ─────────────── Разметка: игровой экран ─────────────── */
@@ -1880,11 +1999,14 @@
     btn.classList.toggle('is-low', st.charges === 1);
     const title = btn.querySelector('#sniff-title');
     const note = btn.querySelector('#sniff-note');
-    if (title) title.textContent = sniffTitle(st);
-    if (note) note.textContent = sniffSub(st);
-    btn.setAttribute('aria-label', empty
+    const titleText = sniffTitle(st);
+    const noteText = sniffSub(st);
+    if (title && title.textContent !== titleText) title.textContent = titleText;
+    if (note && note.textContent !== noteText) note.textContent = noteText;
+    const aria = empty
       ? `Кузя отдыхает: сможет понюхать через ${fmtWait(st.nextAt - Date.now())}`
-      : `Кузя, понюхай: осталось ${st.charges} из ${SNIFF_MAX}, подсветит один предмет`);
+      : `Кузя, понюхай: осталось ${st.charges} из ${SNIFF_MAX}, подсветит один предмет`;
+    if (btn.getAttribute('aria-label') !== aria) btn.setAttribute('aria-label', aria);
   }
 
   function deselect() {
@@ -2525,6 +2647,7 @@
       case 'replay': startReplay(); break;
       case 'verdict': handleVerdict(Number(actEl.dataset.idx), actEl); break;
       case 'hint': useHint(); break;
+      case 'more': loadMoreList(actEl.dataset.list); break;
       case 'sniff': useSniff(); break;
       case 'secret': openSecret(actEl); break;
       case 'bonus': openBonus(actEl); break;
@@ -2586,6 +2709,7 @@
 
   function render() {
     cleanupPlay();
+    cleanupLists();
     clearModalDOM();
     document.body.classList.toggle('sound-on', state.sound);
 
@@ -2627,10 +2751,12 @@
       currentRoute = route;
       document.title = 'Дела · Граф Аверин';
       app.innerHTML = headerHTML('cases') + `<main id="main" tabindex="-1">${casesHTML()}</main>`;
+      setupLists();
     } else if (route.name === 'archive') {
       currentRoute = route;
       document.title = 'Дневник сыщика · Граф Аверин';
       app.innerHTML = headerHTML('archive') + `<main id="main" tabindex="-1">${archiveHTML()}</main>`;
+      setupLists();
     } else {
       currentRoute = { name: 'home' };
       if (location.hash !== '#home') history.replaceState(null, '', '#home');
@@ -2675,6 +2801,7 @@
   if (!isTg() && !location.hash) history.replaceState(null, '', '#home');
 
   function startApp() {
+    initPerfGuard();
     if (isTg()) tgInit();
     else document.documentElement.classList.toggle('no-fs', !fullscreenAvailable());
     document.body.classList.toggle('sound-on', state.sound);
