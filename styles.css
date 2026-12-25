@@ -3128,3 +3128,42 @@ html.low-fx .rating-row:hover { transform: none; }
   .rating-score span { display: none; }
   .rating-pill { padding: 5px 9px; font-size: 10.5px; }
 }
+
+/* ── Тосты с действием, мягкий отклик шапки, рейтинг: действия ── */
+.toast.has-action { align-items: center; padding-right: 10px; }
+.toast-msg { flex: 1 1 auto; min-width: 0; }
+.toast-action {
+  flex: none; pointer-events: auto; cursor: pointer;
+  padding: 7px 13px; border-radius: 99px; border: 1px solid rgba(240, 207, 143, .55);
+  background: linear-gradient(135deg, #efd196, #c99a4d); color: #2a1a10;
+  font-family: var(--body); font-size: 12px; font-weight: 700; line-height: 1.1; white-space: nowrap;
+  box-shadow: 0 8px 14px -8px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .45);
+  transition: transform .18s ease, filter .18s ease;
+}
+@media (hover: hover) and (pointer: fine) { .toast-action:hover { filter: brightness(1.08); } }
+.toast-action:active { transform: scale(.95); }
+.toast-action:focus-visible { outline: 2px solid #f0cf8f; outline-offset: 2px; }
+
+.rating-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-left: auto; }
+.rating-actions .btn { padding: 8px 12px; font-size: 12px; }
+.rating-share svg, .rating-refresh svg { width: 14px; height: 14px; flex: none; }
+.rating-refresh.is-loading svg { animation: ratingSpin .8s linear infinite; }
+@keyframes ratingSpin { to { transform: rotate(360deg); } }
+.rating-open-bot { margin-top: 11px; }
+html.low-fx .rating-refresh.is-loading svg { animation: none; }
+html.low-fx .toast-action { transition: none !important; }
+html.low-fx .toast-action:active { transform: none !important; }
+
+.nav-link, .sound-btn, .fs-btn, .settings-btn, .brand { transition: color .2s ease, background .2s ease, border-color .2s ease, transform .18s ease; }
+@media (hover: hover) and (pointer: fine) { .nav-link:hover { transform: translateY(-1px); } }
+.nav-link:active, .brand:active { transform: scale(.96); }
+.sound-btn:active, .fs-btn:active, .settings-btn:active { transform: scale(.92); }
+.sound-btn:focus-visible, .fs-btn:focus-visible, .settings-btn:focus-visible, .brand:focus-visible {
+  outline: 2px solid var(--gold-soft); outline-offset: 2px;
+}
+html.low-fx .nav-link, html.low-fx .sound-btn, html.low-fx .fs-btn, html.low-fx .settings-btn, html.low-fx .brand { transition: none !important; }
+html.low-fx .nav-link:active, html.low-fx .brand:active, html.low-fx .sound-btn:active, html.low-fx .fs-btn:active, html.low-fx .settings-btn:active { transform: none !important; }
+@media (max-width: 360px) {
+  .rating-actions { width: 100%; margin-left: 0; }
+  .rating-actions .btn { flex: 1 1 0; padding-inline: 8px; }
+}

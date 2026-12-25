@@ -506,6 +506,7 @@
     paw: solid('<circle cx="5.8" cy="10.2" r="1.8"/><circle cx="9.8" cy="6.4" r="1.8"/><circle cx="14.2" cy="6.4" r="1.8"/><circle cx="18.2" cy="10.2" r="1.8"/><path d="M12 11c-2.5 0-5 2.3-5 4.8 0 1.8 1.5 2.5 3 2.5 1.1 0 1.4-.45 2-.45s.9.45 2 .45c1.5 0 3-.7 3-2.5 0-2.5-2.5-4.8-5-4.8z"/>'),
     scales: line('<path d="M12 3.2v17.6M7 20.8h10M5 7.2h14"/><path d="m5 7.2-3 6.1a3.1 3.1 0 0 0 6 0l-3-6.1zM19 7.2l-3 6.1a3.1 3.1 0 0 0 6 0l-3-6.1z"/><circle cx="12" cy="4.6" r="1" fill="currentColor" stroke="none"/>'),
     replay: line('<path d="M4 4.2v5.6h5.6"/><path d="M4.9 9.8a7.8 7.8 0 1 1 1.3 6.5"/>'),
+    share: line('<path d="M12 15.4V4.2m0 0L7.8 8.4M12 4.2l4.2 4.2"/><path d="M5.2 13.6v4.4a2 2 0 0 0 2 2h9.6a2 2 0 0 0 2-2v-4.4"/>'),
     crown: solid('<path d="M3 7.5l4.7 3L12 4.5l4.3 6 4.7-3-1.6 9.1a1 1 0 0 1-1 .8H5.6a1 1 0 0 1-1-.8L3 7.5z"/>'),
     alert: line('<path d="M12 4 3.2 20h17.6L12 4z"/><path d="M12 10v4.2"/><circle cx="12" cy="17" r=".95" fill="currentColor" stroke="none"/>'),
     info: line('<circle cx="12" cy="12" r="9"/><path d="M12 11v5.2"/><circle cx="12" cy="7.6" r=".95" fill="currentColor" stroke="none"/>'),
@@ -901,6 +902,8 @@
   let serverBusy = false;
   let serverQueued = false;
   let serverTimer = 0;
+  let serverRetry = 0;
+  let serverRetryTimer = 0;
 
   function scheduleServerSave(delay = 900) {
     if (!isTg() || !serverReady || !tgServerless()) return;
@@ -911,10 +914,20 @@
   function serverSave() {
     if (!isTg() || !serverReady || !tgServerless()) return;
     if (serverBusy) { serverQueued = true; return; }
+    clearTimeout(serverRetryTimer);
     serverBusy = true;
     const payload = { op: 'save', state };
-    serverCall('progress', payload, 7000).then(() => {
+    serverCall('progress', payload, 7000).then((res) => {
       serverBusy = false;
+      if (res && res.saved) {
+        serverRetry = 0;
+      } else if (!res && serverRetry < 4) {
+        // Сеть или сервер не ответили — повторяем с нарастающей паузой (2, 4, 8, 16 с).
+        const delay = 2000 * Math.pow(2, serverRetry);
+        serverRetry += 1;
+        clearTimeout(serverRetryTimer);
+        serverRetryTimer = setTimeout(serverSave, delay);
+      }
       if (serverQueued) { serverQueued = false; serverSave(); }
     });
   }
@@ -1010,6 +1023,7 @@
       if (level && isUnlocked(level)) return '#kuzia/' + level.id;
     }
     if (raw === 'cases' || raw === 'archive') return '#' + raw;
+    if (raw === 'rating') return '#archive/rating';
     if (raw === 'newyear') return '#newyear';
     const ny = /^ny_(\d+)$/.exec(raw);
     if (ny) {
@@ -1614,20 +1628,35 @@
     if (root) root.innerHTML = '';
   }
 
-  function toast(msg, kind = '') {
+  function toast(msg, kind = '', opts = {}) {
     const root = document.getElementById('toast-root');
-    if (!root) return;
+    if (!root) return null;
     while (root.children.length >= 3) root.firstElementChild.remove();
     const el = document.createElement('div');
-    el.className = 'toast' + (kind ? ' is-' + kind : '');
+    el.className = 'toast' + (kind ? ' is-' + kind : '') + (opts.action ? ' has-action' : '');
     const ico = kind === 'bad' ? UI.alert : kind === 'good' ? UI.check : UI.info;
-    el.innerHTML = `${svgClass(ico, 'toast-ico')}<span>${msg}</span>`;
+    const action = opts.action && opts.action.label
+      ? `<button class="toast-action" type="button">${escHtml(opts.action.label)}</button>`
+      : '';
+    el.innerHTML = `${svgClass(ico, 'toast-ico')}<span class="toast-msg">${msg}</span>${action}`;
     root.appendChild(el);
-    requestAnimationFrame(() => el.classList.add('is-show'));
-    setTimeout(() => {
+    let ttl = 0;
+    const dismiss = () => {
+      clearTimeout(ttl);
       el.classList.remove('is-show');
       setTimeout(() => el.remove(), 280);
-    }, 3300);
+    };
+    if (opts.action && action) {
+      el.querySelector('.toast-action').addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dismiss();
+        try { opts.action.onClick(); } catch (err) { /* ignore */ }
+      });
+    }
+    requestAnimationFrame(() => el.classList.add('is-show'));
+    if (!opts.sticky) ttl = setTimeout(dismiss, opts.duration || 3300);
+    return { dismiss, el };
   }
 
   /* ─────────────── Модальные окна ─────────────── */
@@ -3037,18 +3066,39 @@
     const me = data.me;
     const inTop = me && rows.some((r) => r.me);
     const meRow = me && !inTop ? `<li class="rating-me-sep" aria-hidden="true"><span>ваше место</span></li>${ratingRowHTML(me)}` : '';
+    let stamp = '';
+    try {
+      if (data.updatedAt) stamp = ' · обновлено ' + new Date(data.updatedAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+    } catch (err) { stamp = ''; }
     return `<div class="rating-summary">
         <div class="rating-pills">
           <span class="rating-pill"><b>${data.players || 0}</b> ${pluralWord(data.players || 0, 'сыщик', 'сыщика', 'сыщиков')}</span>
           <span class="rating-pill"><b>${data.totalClosed || 0}</b> ${pluralWord(data.totalClosed || 0, 'дело', 'дела', 'дел')}</span>
           <span class="rating-pill"><b>${data.totalStars || 0}</b> ${pluralWord(data.totalStars || 0, 'звезда', 'звезды', 'звёзд')}</span>
         </div>
-        <button class="btn btn-sm btn-ghost rating-refresh" type="button" data-action="refresh-rating">${UI.replay || ''} Обновить</button>
+        <div class="rating-actions">
+          <button class="btn btn-sm btn-ghost rating-share" type="button" data-action="share-rating">${UI.share || ''} Позвать друга</button>
+          <button class="btn btn-sm btn-ghost rating-refresh" type="button" data-action="refresh-rating">${UI.replay || ''} Обновить</button>
+        </div>
       </div>
       ${rows.length
         ? `<ol class="rating-list">${rows.map((r, i) => ratingRowHTML(r, i)).join('')}${meRow}</ol>`
         : `<div class="rating-empty"><span class="rating-empty-star" aria-hidden="true">${UI.sparkle}</span><b>Рейтинг пока пуст</b><p>Закройте первое дело — и ваше имя появится в таблице сыщиков.</p></div>`}
-      <p class="rating-note">${UI.sparkle || ''} Рейтинг обновляется после каждого сохранения. В таблице — первые 50 сыщиков по числу закрытых дел, звёздам и находкам.</p>`;
+      <p class="rating-note">${UI.sparkle || ''} Рейтинг обновляется после каждого сохранения${stamp}. В таблице — первые 50 сыщиков по числу закрытых дел, звёздам и находкам.</p>`;
+  }
+
+  function shareRating() {
+    const closed = closedCount();
+    const stars = starsTotal();
+    const link = 'https://t.me/Averin_Game_bot?startapp=rating';
+    const text = `В «Граф Аверин · Уютные дела» у меня ${closed} ${pluralWord(closed, 'закрытое дело', 'закрытых дела', 'закрытых дел')} и ${stars} ${pluralWord(stars, 'звезда', 'звезды', 'звёзд')}. Присоединяйтесь к рейтингу сыщиков!`;
+    const url = 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(text);
+    const t = tgApp();
+    try {
+      if (t && typeof t.openTelegramLink === 'function') { t.openTelegramLink(url); return; }
+      if (t && typeof t.openLink === 'function') { t.openLink(url); return; }
+    } catch (err) { /* ignore */ }
+    window.open(url, '_blank', 'noopener');
   }
 
   function ratingFallbackHTML() {
@@ -3067,6 +3117,7 @@
           <span class="rating-pill"><b>${secrets}</b> ${pluralWord(secrets, 'находка', 'находки', 'находок')}</span>
           <span class="rating-pill"><b>${bonuses}</b> ${pluralWord(bonuses, 'секрет', 'секрета', 'секретов')}</span>
         </div>
+        <a class="btn btn-sm btn-primary rating-open-bot" href="https://t.me/Averin_Game_bot" target="_blank" rel="noopener">Открыть бота</a>
       </div>
     </div>`;
   }
@@ -3080,14 +3131,20 @@
     </div>`;
   }
 
-  function loadRating() {
+  function loadRating(soft = false) {
     const board = document.querySelector('[data-rating]');
     if (!board) return;
     const panel = board.closest('.archive-panel');
     if (panel && panel.hidden) return;
     if (!isTg() || !tgServerless()) { board.innerHTML = ratingFallbackHTML(); return; }
     const token = ++ratingReq;
-    board.innerHTML = ratingSkeletonHTML();
+    const hasBoard = !!board.querySelector('.rating-list, .rating-empty:not(.is-error)');
+    if (soft && hasBoard) {
+      const btn = board.querySelector('.rating-refresh');
+      if (btn) { btn.classList.add('is-loading'); btn.disabled = true; }
+    } else {
+      board.innerHTML = ratingSkeletonHTML();
+    }
     serverCall('leaderboard', {}, 7000).then((res) => {
       if (token !== ratingReq) return;
       const cur = document.querySelector('[data-rating]');
@@ -5606,7 +5663,8 @@
       case 'ny-restart-memory': sfx.click(); restartMemory(); break;
       case 'open-ny-completion': sfx.click(); openNyCompletion(Number(actEl.dataset.n)); break;
       case 'archive-tab': sfx.click(); openArchiveTab(actEl.dataset.tab); break;
-      case 'refresh-rating': sfx.click(); loadRating(); break;
+      case 'refresh-rating': sfx.click(); loadRating(true); break;
+      case 'share-rating': sfx.click(); shareRating(); break;
       case 'card-open': openCardModal(actEl.dataset.level); break;
       case 'secret': openSecret(actEl); break;
       case 'bonus': openBonus(actEl); break;
@@ -5712,6 +5770,7 @@
   }
 
   let mainScrollRaf = 0;
+  let pageLayoutObs = null;
   function updateScrollProgress() {
     mainScrollRaf = 0;
     const bar = document.querySelector('.header-progress');
@@ -5730,6 +5789,12 @@
     const page = document.querySelector('#app .page');
     if (page) page.classList.add('is-page-in');
     scheduleScrollProgress();
+    // Высота страницы меняется после ленивой подгрузки списков — пересчитываем полосу прогресса.
+    if (typeof ResizeObserver === 'function') {
+      if (pageLayoutObs) pageLayoutObs.disconnect();
+      pageLayoutObs = new ResizeObserver(scheduleScrollProgress);
+      if (page) pageLayoutObs.observe(page);
+    }
   }
 
   // Плавный переход между разделами через View Transitions API (если доступен).
@@ -5988,6 +6053,10 @@
   });
   document.addEventListener('fullscreenchange', updateFsButtons);
   document.addEventListener('webkitfullscreenchange', updateFsButtons);
+  window.addEventListener('online', () => {
+    serverRetry = 0;
+    flushRemoteSaves();
+  });
   if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', syncViewport);
     window.visualViewport.addEventListener('scroll', syncViewport);
@@ -6084,8 +6153,37 @@
 
   // PWA: офлайн-кеш и запуск с экрана «Домой» (работает на HTTPS или localhost)
   if ('serviceWorker' in navigator) {
+    let swReloading = false;
+    let swToastShown = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (swReloading) location.reload();
+    });
+    const offerUpdate = (worker) => {
+      if (!worker || swToastShown || !navigator.serviceWorker.controller) return;
+      swToastShown = true;
+      toast('Вышла новая версия игры', '', {
+        sticky: true,
+        action: {
+          label: 'Обновить',
+          onClick: () => {
+            swReloading = true;
+            try { worker.postMessage({ type: 'SKIP_WAITING' }); } catch (err) { /* ignore */ }
+            setTimeout(() => { if (swReloading) location.reload(); }, 900);
+          },
+        },
+      });
+    };
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker.register('./sw.js').then((reg) => {
+        if (reg.waiting) offerUpdate(reg.waiting);
+        reg.addEventListener('updatefound', () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener('statechange', () => {
+            if (nw.state === 'installed') offerUpdate(nw);
+          });
+        });
+      }).catch(() => {});
     });
   }
 })();
