@@ -2214,9 +2214,24 @@
     return out.join('');
   }
 
+  function ambientGarlandHTML() {
+    const bulbs = [];
+    const count = 11;
+    for (let i = 0; i < count; i++) {
+      const t = i / (count - 1);
+      const x = 4 + t * 92, y = 9 + Math.sin(Math.PI * t) * 30;
+      const du = 2.4 + (i % 4) * .55, d = (i * .63).toFixed(1);
+      const tone = i % 3 === 1 ? ' is-b' : i % 3 === 2 ? ' is-c' : '';
+      bulbs.push(`<span class="amb-bulb${tone}" style="--x:${x.toFixed(1)}%;--y:${y.toFixed(1)}px;--du:${du}s;--d:-${d}s"></span>`);
+    }
+    return `<span class="amb-garland"><span class="amb-garland-cord"></span>${bulbs.join('')}</span>`;
+  }
+
   function ambientHTML(kind) {
     if (lowFxOn()) return '';
     const dark = kind === 'home' || kind === 'cases';
+    const calm = kind === 'play' || kind === 'kuzia' || kind === 'book';
+    const winter = kind === 'newyear' || kind === 'memory';
     const dust = [];
     for (let i = 0; i < (dark ? 12 : 8); i++) {
       const x = (i * 37 + 9) % 100, sz = 3 + (i % 4), d = (i * 53) % 20;
@@ -2227,7 +2242,20 @@
     const shoot = dark
       ? '<span class="amb-shoot" style="--x:52%;--y:7%;--du:11s;--d:-3s"></span><span class="amb-shoot" style="--x:74%;--y:22%;--du:17s;--d:-11s"></span>'
       : '';
-    return `<div class="ambient amb-${kind}" aria-hidden="true"><span class="amb a1"></span><span class="amb a2"></span><span class="amb a3"></span><span class="amb-beams"><span class="beam b1"></span><span class="beam b2"></span><span class="beam b3"></span></span><span class="amb-dust">${dust.join('')}</span>${shoot}${ambientMotifsHTML(kind)}</div>`;
+    const twinkles = [];
+    const lightCount = calm ? 12 : 18;
+    for (let i = 0; i < lightCount; i++) {
+      const x = (i * 47 + 13) % 94 + 3, y = (i * 31 + 9) % 88 + 4;
+      const s = 2.4 + (i % 3) * 1.3, du = 2.8 + ((i * 7) % 15) * .36, d = -((i * 11) % 9);
+      const o = .5 + (i % 3) * .16;
+      twinkles.push(`<span class="amb-twinkle${i % 4 === 0 ? ' is-b' : ''}" style="--x:${x}%;--y:${y}%;--s:${s.toFixed(1)}px;--du:${du.toFixed(2)}s;--d:${d}s;--o:${o.toFixed(2)}"></span>`);
+    }
+    const flarePos = [[11, 15, 34], [86, 26, 28], [70, 78, 32], [32, 62, 24]];
+    const flares = flarePos.slice(0, calm ? 2 : 4).map(([x, y, sz], i) =>
+      `<span class="amb-flare${i % 2 ? ' is-b' : ''}" style="--x:${x}%;--y:${y}%;--s:${sz}px;--du:${6 + i * 1.7}s;--d:-${2 + i * 2.1}s;--o:${(.72 + i * .06).toFixed(2)}">${DECOR.spark}</span>`
+    );
+    const aurora = '<span class="amb-aurora"><span class="amb-aur a1"></span><span class="amb-aur a2"></span><span class="amb-aur a3"></span></span><span class="amb-halo"></span><span class="amb-halo h2"></span><span class="amb-sweep"></span>';
+    return `<div class="ambient amb-${kind}" aria-hidden="true">${aurora}<span class="amb a1"></span><span class="amb a2"></span><span class="amb a3"></span><span class="amb-beams"><span class="beam b1"></span><span class="beam b2"></span><span class="beam b3"></span></span><span class="amb-dust">${dust.join('')}</span>${shoot}${ambientMotifsHTML(kind)}${twinkles.join('')}${flares.join('')}${winter ? ambientGarlandHTML() : ''}</div>`;
   }
 
   function homeHTML() {
@@ -3493,7 +3521,7 @@
               <div class="room-layer room-bg">${roomArt.bg}</div>
               <div class="room-layer room-clutter">${roomArt.clutter}</div>
               <div class="room-layer room-tidy">${roomArt.tidy}</div>
-              <div class="room-fx" aria-hidden="true"><span class="room-glow"></span><span class="room-beam rb1"></span><span class="room-beam rb2"></span><span class="room-fog rf1"></span><span class="room-fog rf2"></span>${MOTES.map(([x, y, d, du], i) => `<span class="mote${i % 3 === 0 ? ' is-big' : ''}" style="left:${x}%;top:${y}%;--d:-${d}s;--du:${du}s"></span>`).join('')}</div>
+              <div class="room-fx" aria-hidden="true"><span class="room-glow"></span><span class="room-aura ra1"></span><span class="room-aura ra2"></span><span class="room-halo"></span><span class="room-sweep"></span><span class="room-beam rb1"></span><span class="room-beam rb2"></span><span class="room-fog rf1"></span><span class="room-fog rf2"></span>${MOTES.map(([x, y, d, du], i) => `<span class="mote${i % 3 === 0 ? ' is-big' : ''}" style="left:${x}%;top:${y}%;--d:-${d}s;--du:${du}s"></span>`).join('')}${Array.from({ length: 9 }, (_, i) => `<span class="room-star" style="left:${(i * 43 + 9) % 94}%;top:${(i * 31 + 13) % 88}%;--d:-${(i * 1.3).toFixed(1)}s;--du:${(2.8 + (i % 4) * .7).toFixed(1)}s;--s:${7 + (i % 3) * 3}px"></span>`).join('')}</div>
               <div class="items-layer">${room.items.map((it) => itemMarkup(it, placedSet.has(it.id))).join('')}</div>
               <button class="secret${secretFound ? ' is-found' : ''}" type="button" data-action="secret" style="--x:${level.secret.x}%;--y:${level.secret.y}%" aria-label="${secretFound ? 'Тайник Кузи уже найден' : 'Тайник Кузи: мерцающая звёздочка'}"${secretFound ? ' disabled tabindex="-1"' : ''}>${UI.sparkle}</button>
               ${bonus ? `<button class="cat-bonus is-${bonus.cat}${bonusFound ? ' is-found' : ''}" type="button" data-action="bonus" style="--x:${bonus.x}%;--y:${bonus.y}%" aria-label="${bonusFound ? `Подарок от ${catName(bonus.cat)} уже найден: ${bonus.gift}` : `Кошачий след: ${bonus.hint}`}" title="${bonusFound ? 'Открыть подарок и историю' : bonus.hint}">${UI.paw}</button>` : ''}
