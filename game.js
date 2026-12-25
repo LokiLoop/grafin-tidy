@@ -1401,31 +1401,31 @@
   function homeHTML() {
     const cta = homeCta();
     const features = [
-      [UI.search, 'Поиск предметов', 'В каждой комнате спрятаны 16 вещей. Они перемешаны с обстановкой — присматривайтесь к полкам, столам и тёмным углам.'],
-      [UI.box, 'Коробки-категории', 'Нажмите на находку и выберите коробку или перетащите её мышью. Ошиблись? Кузя подскажет, к какой категории относится вещь.'],
-      [UI.paw, 'Кузя-помощник', 'Раз за попытку демон обнюхает комнату и подсветит один предмет бесплатно. Ещё три подсказки — в запасе, но они влияют на звёзды.'],
-      [UI.scales, 'Вывод сыщика', 'Убрать комнату мало: ответьте на вопрос по делу. Верный вывод закроет дело, откроет следующее и пополнит дневник цитатой из романа.'],
+      [UI.search, 'Поиск предметов', '16 вещей спрятаны в каждой комнате.'],
+      [UI.box, 'Коробки-категории', 'Разложите находки по четырём коробкам.'],
+      [UI.paw, 'Кузя-помощник', 'Обнюхает комнату и подсветит предмет.'],
+      [UI.scales, 'Вывод сыщика', 'Ответьте на вопрос и закройте дело.'],
     ];
     const stars = [[8, 16, 0, 3.2], [15, 74, 1.4, 2.7], [27, 34, 2.1, 3.8], [43, 11, 0.8, 2.9], [57, 66, 2.6, 3.4], [69, 21, 1.9, 3.0], [81, 49, 0.4, 3.6], [91, 79, 2.8, 2.6], [36, 89, 1.2, 3.3], [63, 87, 2.4, 2.5]];
     return `<div class="page page-home">
       ${ambientHTML('home')}
       ${lowFxOn() ? '' : `<div class="home-stars" aria-hidden="true">${stars.map(([x, y, d, du]) => `<span style="left:${x}%;top:${y}%;--d:-${d}s;--du:${du}s"></span>`).join('')}</div>`}
+      <div class="home-wrap">
       <section class="hero">
         <div class="hero-copy">
           <p class="eyebrow">Уютный детектив по мотивам «Графа Аверина»</p>
           <h1 class="hero-title"><span class="line-1">Граф</span><span class="line-2">Аверин</span></h1>
           <div class="hero-script">Уютные дела</div>
-          <p class="hero-lead">В Петербурге снова неспокойно, а на столе остывает чай. <strong>${LEVELS.length} дел</strong>, <strong>${TOTAL_ITEMS} предметов</strong> и один очень голодный демон Кузя: находите улики, раскладывайте их по коробкам и делайте выводы сыщика.</p>
-          <div class="hero-actions">
-            <a class="btn btn-gold" href="${cta.href}">${UI.search} ${cta.label}</a>
-            <button class="btn btn-light" type="button" data-action="open-help">${UI.hint} Как играть</button>
-          </div>
-          <div class="hero-stats">
-            <div class="stat"><b>${LEVELS.length}</b><span>дел в папке</span></div>
-            <div class="stat"><b>${TOTAL_ITEMS}</b><span>предметов</span></div>
-            <div class="stat"><b>${secretsFoundCount()}/${LEVELS.length}</b><span>находок Кузи</span></div>
-          </div>
-          ${IS_IOS && !IS_STANDALONE && !isTg() ? `<p class="ios-tip">${UI.sparkle}<span>Хотите как приложение? Нажмите <b>«Поделиться»</b> → <b>«На экран „Домой“»</b> — игра появится на домашнем экране с иконкой и запустится во весь экран.</span></p>` : ''}
+          <p class="hero-lead"><strong>${LEVELS.length} дел</strong>, <strong>${TOTAL_ITEMS} предметов</strong> и один голодный демон Кузя. Находите улики, раскладывайте по коробкам и делайте вывод сыщика.</p>
+        </div>
+        <div class="hero-actions">
+          <a class="btn btn-gold" href="${cta.href}">${UI.search} ${cta.label}</a>
+          <button class="btn btn-light" type="button" data-action="open-help">${UI.hint} Как играть</button>
+        </div>
+        <div class="hero-stats">
+          <div class="stat"><b>${LEVELS.length}</b><span>дел в папке</span></div>
+          <div class="stat"><b>${TOTAL_ITEMS}</b><span>предметов</span></div>
+          <div class="stat"><b>${secretsFoundCount()}/${LEVELS.length}</b><span>находок Кузи</span></div>
         </div>
         <div class="hero-art" aria-hidden="true">
           <span class="hero-twinkle t1">${UI.sparkle}</span>
@@ -1441,6 +1441,7 @@
           <div class="hero-cat">${CAT_FULL}</div>
         </div>
       </section>
+      ${IS_IOS && !IS_STANDALONE && !isTg() ? `<p class="ios-tip">${UI.sparkle}<span>Как приложение: <b>«Поделиться»</b> → <b>«На экран „Домой“»</b>.</span></p>` : ''}
       <section class="home-features" aria-label="Как устроена игра">
         <div class="feature-grid">
           ${features.map((f, i) => `<div class="feature"><span class="feature-step" aria-hidden="true">0${i + 1}</span><div class="feature-ico">${f[0]}</div><div><h3>${f[1]}</h3><p>${f[2]}</p></div></div>`).join('')}
@@ -1451,6 +1452,7 @@
         <cite>Виктор Дашкевич · «Граф Аверин»</cite>
       </section>
       ${footerHTML(false)}
+      </div>
     </div>`;
   }
 
@@ -2761,7 +2763,7 @@
       currentRoute = { name: 'home' };
       if (location.hash !== '#home') history.replaceState(null, '', '#home');
       document.title = 'Граф Аверин · Уютные дела';
-      app.innerHTML = headerHTML('home') + `<main id="main" tabindex="-1">${homeHTML()}</main>`;
+      app.innerHTML = headerHTML('home') + `<main id="main" class="main-home" tabindex="-1">${homeHTML()}</main>`;
     }
     markPageIn();
     window.scrollTo(0, 0);
