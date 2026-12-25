@@ -66,6 +66,7 @@ export async function recordPlayer(user, state) {
     try { await kv.delete(key); } catch (err) { /* ignore */ }
     return;
   }
+  const start = weekStart();
   const row = {
     uid,
     name: displayName(user),
@@ -73,7 +74,8 @@ export async function recordPlayer(user, state) {
     stars: sum.stars,
     secrets: sum.secrets,
     ny: sum.ny,
-    week: summarizeWeek(state),
+    week: summarizeWeek(state, start),
+    prev: summarizeWeek(state, start - WEEK_MS),
     ts: Number(state && state.ts) || Date.now(),
   };
   try { await kv.set(key, row); } catch (err) { console.error(err); }
@@ -82,7 +84,9 @@ export async function recordPlayer(user, state) {
 export async function getLeaderboard(uid, scope = 'all') {
   const weekly = scope === 'week';
   const start = weekStart();
+  const lastStart = start - WEEK_MS;
   const rows = [];
+  const lastRows = [];
   let cursor = null;
   for (let page = 0; page < 4; page += 1) {
     const res = await kv.entries({ prefix: PLAYER_PREFIX, limit: 100, cursor });
@@ -94,6 +98,21 @@ export async function getLeaderboard(uid, scope = 'all') {
       const wk = value.week && typeof value.week === 'object' ? value.week : null;
       const wClosed = wk && Number(wk.start) === start ? Math.max(0, Math.floor(Number(wk.closed)) || 0) : 0;
       const wStars = wk && Number(wk.start) === start ? Math.max(0, Math.floor(Number(wk.stars)) || 0) : 0;
+      if (weekly) {
+        // Итоги прошлой недели: сохранённый prev, а если игрок не заходил на этой неделе — его week как прошлая.
+        const prev = value.prev && typeof value.prev === 'object' ? value.prev : null;
+        const lw = prev && Number(prev.start) === lastStart ? prev : (wk && Number(wk.start) === lastStart ? wk : null);
+        const lClosed = lw ? Math.max(0, Math.floor(Number(lw.closed)) || 0) : 0;
+        if (lClosed) {
+          lastRows.push({
+            uid: key.slice(PLAYER_PREFIX.length),
+            name: String(value.name || 'Сыщик').slice(0, 32),
+            closed: lClosed,
+            stars: lw ? Math.max(0, Math.floor(Number(lw.stars)) || 0) : 0,
+            ts: Number(value.ts) || 0,
+          });
+        }
+      }
       if (weekly && !wClosed) continue;
       rows.push({
         uid: key.slice(PLAYER_PREFIX.length),
@@ -118,5 +137,18 @@ export async function getLeaderboard(uid, scope = 'all') {
   const me = idx >= 0
     ? { rank: idx + 1, name: rows[idx].name, closed: rows[idx].closed, stars: rows[idx].stars, secrets: rows[idx].secrets, ny: rows[idx].ny, me: true }
     : null;
-  return { scope: weekly ? 'week' : 'all', weekStart: start, top, me, players: rows.length, totalClosed, totalStars, updatedAt: Date.now() };
+  let lastWeek = null;
+  if (weekly) {
+    lastRows.sort((a, b) => (b.closed - a.closed) || (b.stars - a.stars) || (b.ts - a.ts));
+    lastWeek = {
+      start: lastStart,
+      players: lastRows.length,
+      totalClosed: lastRows.reduce((sum, r) => sum + r.closed, 0),
+      totalStars: lastRows.reduce((sum, r) => sum + r.stars, 0),
+      top: lastRows.slice(0, 3).map((r, i) => ({
+        rank: i + 1, name: r.name, closed: r.closed, stars: r.stars, me: !!uid && r.uid === String(uid),
+      })),
+    };
+  }
+  return { scope: weekly ? 'week' : 'all', weekStart: start, top, me, players: rows.length, totalClosed, totalStars, lastWeek, updatedAt: Date.now() };
 }

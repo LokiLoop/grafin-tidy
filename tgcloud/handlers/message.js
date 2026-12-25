@@ -61,6 +61,10 @@ function ratingText(data) {
     });
     if (data.me && data.me.rank > 5) lines.push('', `Ваше место: ${data.me.rank} — ${deals(data.me.closed)} · ${stars(data.me.stars)}`);
   }
+  if (weekly && data.lastWeek && data.lastWeek.players > 0 && data.lastWeek.top && data.lastWeek.top[0]) {
+    const lw = data.lastWeek.top[0];
+    lines.push('', `Победитель прошлой недели: ${lw.name} — ${deals(lw.closed)} · ${stars(lw.stars)}`);
+  }
   lines.push('', weekly
     ? 'Неделя считается с понедельника по московскому времени. Открыть игру и посмотреть весь рейтинг — кнопка ниже.'
     : 'Открыть игру и посмотреть весь рейтинг — кнопка ниже.');

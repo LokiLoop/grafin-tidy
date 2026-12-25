@@ -3135,6 +3135,37 @@
     </div>`;
   }
 
+  // Итоги прошлой недели: победитель, число участников и место игрока в топе.
+  function ratingLastWeekHTML(lw) {
+    const range = weekRangeLabel(lw.start);
+    const head = `<div class="rating-last-head"><b>Итоги прошлой недели</b>${range ? `<span>${range}</span>` : ''}</div>`;
+    const players = Math.max(0, Math.floor(Number(lw.players)) || 0);
+    const top = Array.isArray(lw.top) ? lw.top : [];
+    if (!players || !top.length) {
+      return `<div class="rating-last-week is-empty">${head}<p class="rating-last-empty">На прошлой неделе никто не закрыл ни одного дела.</p></div>`;
+    }
+    const win = top[0] || {};
+    const raw = String(win.name || 'Сыщик');
+    const name = escHtml(raw);
+    const myRank = top.reduce((r, row) => (row && row.me && !r ? Number(row.rank) || 0 : r), 0);
+    const closed = Math.max(0, Math.floor(Number(win.closed)) || 0);
+    const stars = Math.max(0, Math.floor(Number(win.stars)) || 0);
+    const others = Math.max(0, players - 1);
+    const parts = [closed + ' ' + pluralWord(closed, 'дело', 'дела', 'дел'), stars + ' ' + pluralWord(stars, 'звезда', 'звезды', 'звёзд')];
+    if (others > 0) parts.push('ещё ' + others + ' ' + pluralWord(others, 'сыщик', 'сыщика', 'сыщиков'));
+    if (myRank > 1) parts.push('вы на ' + myRank + '-м месте');
+    return `<div class="rating-last-week">
+      ${head}
+      <div class="rating-last-winner">
+        <span class="rating-last-medal" aria-label="Победитель прошлой недели">${UI.crown || '★'}</span>
+        <div class="rating-last-body">
+          <b title="${name}">${name}${myRank === 1 ? '<em>вы</em>' : ''}</b>
+          <span class="rating-last-parts">${parts.map((part, i) => `${i ? ' · ' : ''}<span>${part}</span>`).join('')}</span>
+        </div>
+      </div>
+    </div>`;
+  }
+
   function ratingBoardHTML(data, scope = ratingScope) {
     const weekly = scope === 'week';
     const rows = Array.isArray(data.top) ? data.top : [];
@@ -3168,6 +3199,7 @@
       ${rows.length
         ? `<ol class="rating-list">${rows.map((r, i) => ratingRowHTML(r, i, scope)).join('')}${meRow}</ol>`
         : `<div class="rating-empty"><span class="rating-empty-star" aria-hidden="true">${UI.sparkle}</span>${emptyText}</div>`}
+      ${weekly && data.lastWeek && data.lastWeek.start ? ratingLastWeekHTML(data.lastWeek) : ''}
       <p class="rating-note">${UI.sparkle || ''} ${note}</p>`;
   }
 
