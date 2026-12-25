@@ -1,5 +1,5 @@
 /* Граф Аверин · Уютные дела — офлайн-кеш для PWA */
-const CACHE = 'grafin-tidy-v23';
+const CACHE = 'grafin-tidy-v25';
 const ASSETS = [
   './',
   './index.html',
@@ -32,6 +32,26 @@ const ASSETS = [
   './assets/case-3.webp',
   './assets/case-4.webp',
   './assets/case-5.webp',
+  './assets/cards/card-art-card.webp',
+  './assets/cards/card-averin-kuzia.webp',
+  './assets/cards/card-averin.webp',
+  './assets/cards/card-cabinet.webp',
+  './assets/cards/card-dark.webp',
+  './assets/cards/card-kuzia.webp',
+  './assets/cards/card-magic.webp',
+  './assets/cards/card-night.webp',
+  './assets/cards/card-petersburg.webp',
+  './assets/cards/card-tarot.webp',
+  './assets/cards/card-tea.webp',
+  './assets/cards/card-trap.webp',
+  './assets/pinterest/art-book-tower.webp',
+  './assets/pinterest/art-cat-man.webp',
+  './assets/pinterest/art-cozy-desk.webp',
+  './assets/pinterest/art-flower-book.webp',
+  './assets/pinterest/art-red-coat.webp',
+  './assets/pinterest/art-red-hair.webp',
+  './assets/pinterest/art-white-cat-mage.webp',
+  './assets/pinterest/art-white-dragon.webp',
   './fonts/CormorantGaramond-500-cyrillic.woff2',
   './fonts/CormorantGaramond-500-latin.woff2',
   './fonts/CormorantGaramond-500i-cyrillic.woff2',

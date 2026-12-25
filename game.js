@@ -33,6 +33,7 @@
     { id: 'verdict', label: 'Выводы сыщика' },
     { id: 'kuzia', label: 'Кузины расследования' },
     { id: 'book', label: 'Книга за 300 рассказов' },
+    { id: 'cards', label: 'Карточки дел' },
   ];
   const LEVEL_ART = typeof window.levelArt === 'function' ? window.levelArt : null;
   const KZ_TYPES = [
@@ -45,6 +46,7 @@
   ];
   const SAVE_BASE = 'grafin-tidy-v2';
   const TOTAL_ITEMS = LEVELS.reduce((sum, l) => sum + l.items.length, 0);
+  const UNIQUE_ITEMS = window.ICONS ? Object.keys(window.ICONS).length : TOTAL_ITEMS;
   const STARS_MAX = LEVELS.length * 3;
   const MOTES = [[14, 30, 0.0, 5.2], [26, 62, 1.1, 6.4], [41, 24, 2.2, 4.8], [55, 70, 0.7, 7.0], [68, 34, 1.8, 5.6], [79, 58, 2.9, 6.1], [88, 26, 0.4, 5.0], [33, 82, 2.4, 6.8], [61, 16, 1.5, 5.4], [9, 74, 3.1, 6.6]];
   const LIST_BATCH = 12;
@@ -532,12 +534,110 @@
     };
   }
 
+  /* Арты для карточек дел — иллюстрации из Pinterest (по кругу на 300 дел). */
+  const LEVEL_ART_SOURCES = [
+    'assets/cards/card-averin.webp',
+    'assets/cards/card-kuzia.webp',
+    'assets/pinterest/art-red-hair.webp',
+    'assets/cards/card-cabinet.webp',
+    'assets/pinterest/art-red-coat.webp',
+    'assets/cards/card-averin-kuzia.webp',
+    'assets/pinterest/art-cat-man.webp',
+    'assets/cards/card-tea.webp',
+    'assets/pinterest/art-white-cat-mage.webp',
+    'assets/cards/card-magic.webp',
+    'assets/pinterest/art-white-dragon.webp',
+    'assets/cards/card-dark.webp',
+    'assets/pinterest/art-book-tower.webp',
+    'assets/cards/card-night.webp',
+    'assets/pinterest/art-cozy-desk.webp',
+    'assets/cards/card-art-card.webp',
+    'assets/pinterest/art-flower-book.webp',
+    'assets/cards/card-trap.webp',
+    'assets/cards/card-tarot.webp',
+    'assets/cards/card-petersburg.webp',
+  ];
+
   function levelArtHTML(level) {
-    if (LEVEL_ART) {
-      const svg = LEVEL_ART(level);
-      if (svg) return svg;
+    const id = Math.max(1, Number(level.id) || 1);
+    const src = LEVEL_ART_SOURCES[(id - 1) % LEVEL_ART_SOURCES.length];
+    return `<img src="${src}" alt="" loading="lazy" decoding="async">`;
+  }
+
+  /* ─────────────── Карточки за пройденные дела ─────────────── */
+  const CASE_CARDS = [
+    { id: 'averin', kind: 'character', name: 'Граф Аверин', role: 'Сыщик', img: 'assets/cards/card-averin.webp', quote: 'Порядок в вещах — первый шаг к порядку в мыслях.' },
+    { id: 'kuzia', kind: 'character', name: 'Кузя', role: 'Демон-помощник', img: 'assets/cards/card-kuzia.webp', quote: 'Обнюхаю комнату — все улики будут на виду.' },
+    { id: 'cabinet', kind: 'art', name: 'Кабинет на Фонтанке', role: 'Арт из Pinterest', img: 'assets/cards/card-cabinet.webp', quote: 'Чай, книги и верный кот — всё, что нужно сыщику.' },
+    { id: 'averin-kuzia', kind: 'character', name: 'Аверин и Кузя', role: 'Сыщик и демон', img: 'assets/cards/card-averin-kuzia.webp', quote: 'Вместе раскроем любое дело.' },
+    { id: 'tea', kind: 'art', name: 'Чаепитие', role: 'Арт из Pinterest', img: 'assets/cards/card-tea.webp', quote: 'За чашкой чая дело спорится веселее.' },
+    { id: 'magic', kind: 'art', name: 'Магический ритуал', role: 'Арт из Pinterest', img: 'assets/cards/card-magic.webp', quote: 'Магия любит тишину и свечи.' },
+    { id: 'dark', kind: 'art', name: 'Тёмные улики', role: 'Арт из Pinterest', img: 'assets/cards/card-dark.webp', quote: 'В Петербурге ночью оживает даже тень.' },
+    { id: 'night', kind: 'art', name: 'Ночной дозор', role: 'Арт из Pinterest', img: 'assets/cards/card-night.webp', quote: 'Улики не ждут до утра.' },
+    { id: 'art-card', kind: 'art', name: 'Граф Аверин', role: 'Арт из Pinterest', img: 'assets/cards/card-art-card.webp', quote: 'Каждое дело — новая глава.' },
+    { id: 'trap', kind: 'art', name: 'Как поймать кота', role: 'Арт из Pinterest', img: 'assets/cards/card-trap.webp', quote: 'Коробка, плед и немного хитрости.' },
+    { id: 'tarot', kind: 'art', name: 'Тайны старого дома', role: 'Арт из Pinterest', img: 'assets/cards/card-tarot.webp', quote: 'У каждой тени есть своя история.' },
+    { id: 'petersburg', kind: 'art', name: 'Тень над Петербургом', role: 'Арт из Pinterest', img: 'assets/cards/card-petersburg.webp', quote: 'Город хранит больше тайн, чем кажется.' },
+  ];
+  const cardFor = (level) => CASE_CARDS[(Math.max(1, Number(level.id) || 1) - 1) % CASE_CARDS.length];
+  const cardsUnlocked = () => LEVELS.reduce((n, L) => n + (roomDone(L.id) ? 1 : 0), 0);
+
+  function cardHTML(level, card) {
+    const kind = card.kind === 'character' ? 'Карточка персонажа' : 'Арт из Pinterest';
+    return `<div class="case-card is-${card.kind}">
+      <div class="case-card-art"><span class="case-card-kind">${kind}</span><img src="${card.img}" alt="${card.name}" loading="lazy" decoding="async"></div>
+      <div class="case-card-body">
+        <b class="case-card-name">${card.name}</b>
+        <span class="case-card-role">${card.role}</span>
+        <span class="case-card-case">Дело № ${level.id} · ${level.title}</span>
+      </div>
+    </div>`;
+  }
+
+  function cardRewardHTML(level, isNew) {
+    const card = cardFor(level);
+    const kicker = card.kind === 'character' ? 'Карточка персонажа' : 'Арт из Pinterest';
+    return `<div class="card-reward">
+      ${cardHTML(level, card)}
+      <div class="card-reward-text">
+        <span class="card-reward-kicker">${UI.sparkle} ${kicker} · Дело № ${level.id}</span>
+        <h3 class="card-reward-title" id="card-reward-title">${card.name}</h3>
+        <p class="card-reward-quote">«${card.quote}»</p>
+        <p class="card-reward-note">${isNew ? 'Новая карточка в коллекции!' : 'Карточка уже в коллекции.'} Все открытые карточки — в дневнике, раздел «Карточки дел».</p>
+      </div>
+    </div>`;
+  }
+
+  function cardTileHTML(L) {
+    const card = cardFor(L);
+    if (!roomDone(L.id)) {
+      return `<div class="case-card-tile is-locked">
+        <div class="case-card is-back"><div class="case-card-back">${UI.lock}<span>Дело № ${L.id}</span><small>${L.title}</small></div></div>
+        <p class="case-card-tile-note">Пройдите комнату, чтобы открыть карточку</p>
+      </div>`;
     }
-    return `<img src="${level.art}" alt="" loading="lazy" style="object-position:${level.bgPos}">`;
+    return `<button class="case-card-tile is-open" type="button" data-action="card-open" data-level="${L.id}" aria-label="Карточка дела № ${L.id}: ${card.name}">${cardHTML(L, card)}</button>`;
+  }
+
+  function openCardModal(levelId) {
+    const level = findLevel(Number(levelId));
+    if (!level || !roomDone(level.id)) return;
+    const card = cardFor(level);
+    sfx.click();
+    openModal(`<div class="modal-scroll">
+      <div class="modal-head">
+        <span class="modal-kicker">Карточка дела № ${level.id} · ${level.title}</span>
+        <button class="modal-x" type="button" data-action="close-modal" aria-label="Закрыть">${UI.close}</button>
+      </div>
+      <div class="card-zoom">${cardHTML(level, card)}</div>
+      <h2 class="card-zoom-title" id="card-zoom-title">${card.name}</h2>
+      <p class="card-zoom-quote">«${card.quote}»</p>
+      <p class="card-reward-note">${card.kind === 'character' ? 'Карточка персонажа' : 'Арт из Pinterest'} · открыта за комнату дела № ${level.id}.</p>
+      <div class="complete-actions">
+        <a class="btn btn-primary" href="#play/${level.id}" data-autofocus>К делу № ${level.id}</a>
+        <button class="btn btn-ghost" type="button" data-action="close-modal">Закрыть</button>
+      </div>
+    </div>`, { className: 'is-card', labelledBy: 'card-zoom-title', instant: !!modal });
   }
 
   /* ─────────────── Состояние и сохранение ─────────────── */
@@ -1565,7 +1665,7 @@
   function openHelp() {
     const steps = [
       ['Найдите предметы', 'В комнате спрятано 16, 36 или 72 предмета — в зависимости от сложности. Они перемешаны с мебелью, книгами и чашками. Присматривайтесь к столам, полкам и тёмным углам.'],
-      ['Разложите по коробкам', 'Нажмите на предмет, затем на подходящую коробку — или перетащите его мышью. Предметы лежат слоями: сначала уберите верхние. На средней и сложной есть временная коробка для любых 5 вещей: положите туда предмет, а потом переложите в его коробку — нажмите на слот или перетащите. В зачёт идут только вещи в своих коробках. Ошиблись коробкой? Мы подскажем правильную категорию.'],
+      ['Разложите по коробкам', 'Нажмите на предмет, затем на подходящую коробку — или перетащите его (пальцем на телефоне, мышью на компьютере). Предметы лежат слоями: сначала уберите верхние. На средней и сложной есть временная коробка для любых 5 вещей: положите туда предмет, а потом переложите в его коробку — нажмите на вещь в коробке и выберите нужную коробку. В зачёт идут только вещи в своих коробках. Ошиблись коробкой? Мы подскажем правильную категорию.'],
       ['Зовите Кузю', 'В каждом деле Кузя берёт след до 3 раз: обнюхает комнату и подсветит один предмет. Каждые 4 минуты запас пополняется на один нюх. Когда Кузя устал, он смешно откажет и покажет, сколько ждать.'],
       ['Ищите тайники и следы', 'В каждой комнате мерцает звёздочка с находкой Кузи. А в двадцати делах рыжая Сея и чёрная Фрида из семьи Дьяченко оставили кошачьи следы: по подсказке найдите лапку и получите подарок от создателя игры.'],
       ['Сыграйте за Кузю', 'Когда комната убрана, откроется кнопка «Кузя»: в «Трёх в ряд» соберите улики и наберите нужные очки. Победа даёт +1 нюх Кузе и открывает вопрос по книге.'],
@@ -1687,7 +1787,7 @@
     return `<a class="btn btn-primary" href="#archive" data-autofocus>${UI.book} В дневник сыщика</a>`;
   }
 
-  function completionHTML(level, result, animateStars, prevStars) {
+  function completionHTML(level, result, animateStars, prevStars, isNew) {
     const closed = !!result.deduction.correct;
     const q = quizFor(level);
     const won = kuziaWon(level.id);
@@ -1767,6 +1867,7 @@
             <span>Тайник: ${secretFound ? '<span class="ok">найден</span>' : 'не найден'}</span>
           </div>
         </div>
+        ${cardRewardHTML(level, isNew)}
         ${deduction}
         ${retelling}
         <div class="complete-actions">${actions}</div>
@@ -1786,7 +1887,7 @@
     clearToasts();
     const animateStars = !!opts.animateStars;
     const prevStars = Number(opts.prevStars) || 0;
-    openModal(completionHTML(level, result, animateStars, prevStars), { className: 'is-wide', labelledBy: 'complete-title', instant: !!modal });
+    openModal(completionHTML(level, result, animateStars, prevStars, !!opts.isNew), { className: 'is-wide', labelledBy: 'complete-title', instant: !!modal });
     if (animateStars && result.stars > prevStars) {
       for (let i = prevStars; i < result.stars; i += 1) {
         setTimeout(() => { if (state.sound) sfx.star(i); }, 140 + (i - prevStars) * 170);
@@ -1796,7 +1897,8 @@
 
   function openCompletion(animateStars = false, prevStars = 0) {
     if (!play) return;
-    openCompletionFor(play.L.id, { animateStars, prevStars });
+    openCompletionFor(play.L.id, { animateStars, prevStars, isNew: !!play.cardNew });
+    play.cardNew = false;
   }
 
   function openBookQuiz(levelId) {
@@ -1983,10 +2085,10 @@
   function homeHTML() {
     const cta = homeCta();
     const features = [
-      { ico: UI.search, title: 'Поиск и коробки', text: '16, 36 или 72 предмета — по коробкам.' },
-      { ico: UI.paw, title: 'Кузя-помощник', text: 'Обнюхает комнату и подсветит предмет.' },
-      { ico: UI.scales, title: 'Вопрос по книге', text: 'Ответьте по рассказу и закройте дело.' },
-      { ico: UI.sparkle, title: 'Новогодняя игра', text: '30 зимних дел: поиск, «Три в ряд» и мемори Сеи и Фриды.', href: '#newyear' },
+      { ico: UI.search, title: 'Поиск и коробки', text: '16, 36 или 72 предмета в комнате.', href: '#cases' },
+      { ico: UI.paw, title: 'Кузя-помощник', text: 'Обнюхает комнату и найдёт предмет.', href: '#archive/kuzia' },
+      { ico: UI.scales, title: 'Вопрос по книге', text: 'Ответьте на вопрос и закройте дело.', href: '#archive/book' },
+      { ico: UI.sparkle, title: 'Новогодняя игра', text: '30 зимних дел: поиск, «Три в ряд» и мемори.', href: '#newyear' },
     ];
     const stars = [[8, 16, 0, 3.2], [15, 74, 1.4, 2.7], [27, 34, 2.1, 3.8], [43, 11, 0.8, 2.9], [57, 66, 2.6, 3.4], [69, 21, 1.9, 3.0], [81, 49, 0.4, 3.6], [91, 79, 2.8, 2.6], [36, 89, 1.2, 3.3], [63, 87, 2.4, 2.5]];
     return `<div class="page page-home">
@@ -1998,7 +2100,7 @@
           <p class="eyebrow">Уютный детектив по мотивам «Графа Аверина»</p>
           <h1 class="hero-title"><span class="line-1">Граф</span><span class="line-2">Аверин</span></h1>
           <div class="hero-script">Уютные дела</div>
-          <p class="hero-lead"><strong>${LEVELS.length} дел</strong>, <strong>${TOTAL_ITEMS} предметов</strong> и один голодный демон Кузя. Находите улики, раскладывайте по коробкам, играйте за Кузю и закрывайте дела ответом по книге.</p>
+          <p class="hero-lead"><strong>${LEVELS.length} дел</strong>, <strong>${UNIQUE_ITEMS} уникальных предметов</strong> и один голодный демон Кузя. Улики, коробки и вопрос по книге.</p>
         </div>
         <div class="hero-actions">
           <a class="btn btn-gold" href="${cta.href}">${UI.search} ${cta.label}</a>
@@ -2006,7 +2108,7 @@
         </div>
         <div class="hero-stats">
           <div class="stat"><b>${LEVELS.length}</b><span>дел в папке</span></div>
-          <div class="stat"><b>${TOTAL_ITEMS}</b><span>предметов</span></div>
+          <div class="stat"><b>${UNIQUE_ITEMS}</b><span>предметов</span></div>
           <div class="stat"><b>${secretsFoundCount()}/${LEVELS.length}</b><span>находок Кузи</span></div>
         </div>
         <div class="hero-art" aria-hidden="true">
@@ -2028,9 +2130,8 @@
         <div class="feature-grid">
           ${features.map((f, i) => {
             const inner = `<span class="feature-step" aria-hidden="true">0${i + 1}</span><div class="feature-ico">${f.ico}</div><div><h3>${f.title}</h3><p>${f.text}</p></div>`;
-            return f.href
-              ? `<a class="feature feature-ny" href="${f.href}">${inner}</a>`
-              : `<div class="feature">${inner}</div>`;
+            const cls = `feature${i === 3 ? ' feature-ny' : ''}`;
+            return `<a class="${cls}" href="${f.href}">${inner}</a>`;
           }).join('')}
         </div>
       </section>
@@ -2700,6 +2801,7 @@
     const verdictCards = LEVELS.slice(0, shown).map(verdictCardHTML).join('');
     const kuziaCards = LEVELS.slice(0, shown).map(kuziaCardHTML).join('');
     const bookCards = LEVELS.slice(0, shown).map(bookCardHTML).join('');
+    const cardTiles = LEVELS.slice(0, shown).map(cardTileHTML).join('');
     const tabs = ARCHIVE_TABS.map((t) => {
       const on = t.id === active;
       return `<button class="archive-tab${on ? ' is-active' : ''}" type="button" role="tab" id="arch-tab-${t.id}" aria-selected="${on}" aria-controls="arch-panel-${t.id}" tabindex="${on ? '0' : '-1'}" data-action="archive-tab" data-tab="${t.id}">${t.label}</button>`;
@@ -2713,7 +2815,7 @@
           <div>
             <p class="eyebrow" style="color:#8a6432">Дневник сыщика</p>
             <h1 class="archive-title">Записки о делах</h1>
-            <p class="archive-lead">Пять разделов дневника: находки Кузи, 20 секретов Сеи и Фриды, выводы сыщика по книге, партии в «Кузины расследования» и роман в 300 многостраничных рассказах. Переключайте вкладки — всё, что найдено, собрано и разгадано, остаётся под рукой.</p>
+            <p class="archive-lead">Шесть разделов дневника: находки Кузи, 20 секретов Сеи и Фриды, выводы сыщика по книге, партии в «Кузины расследования», роман в 300 многостраничных рассказах и карточки дел. Переключайте вкладки — всё, что найдено, собрано и разгадано, остаётся под рукой.</p>
           </div>
           <div class="archive-stats">
             ${stats.map((s) => `<div class="archive-stat"><b>${s[0]}</b><span>${s[1]}</span></div>`).join('')}
@@ -2739,6 +2841,10 @@
           <div class="section-head"><h2>Книга за 300 рассказов</h2><p>Роман в 300 многостраничных рассказах — по 4 страницы каждый — открывается последовательно, по одному рассказу за каждое закрытое дело: ${closed} из ${LEVELS.length} открыто. На 300-м рассказе история заканчивается.</p></div>
           <div class="book-grid" data-list="book" data-shown="${shown}">${bookCards}</div>
           ${listMoreHTML('book', shown)}`)}
+        ${panel('cards', 'Карточки дел', `
+          <div class="section-head"><h2>Карточки дел</h2><p>За каждую убранную комнату — карточка персонажа или арт из Pinterest: ${cardsUnlocked()} из ${LEVELS.length} открыто. Нажмите на карточку, чтобы рассмотреть.</p></div>
+          <div class="case-card-grid" data-list="cards" data-shown="${shown}">${cardTiles}</div>
+          ${listMoreHTML('cards', shown)}`)}
         <div class="archive-reset">
           <p>Хотите пройти все дела заново?</p>
           <button class="link-btn" type="button" data-action="reset-progress">Сбросить прогресс</button>
@@ -2788,6 +2894,15 @@
     </div>`;
   }
 
+  function centerActiveArchiveTab() {
+    const activeTab = document.querySelector('.archive-tab.is-active');
+    const tabNav = activeTab && activeTab.parentElement;
+    if (!tabNav || tabNav.scrollWidth <= tabNav.clientWidth + 1) return;
+    const nl = tabNav.getBoundingClientRect().left;
+    const bl = activeTab.getBoundingClientRect().left;
+    tabNav.scrollLeft += (bl - nl) - (tabNav.clientWidth - activeTab.offsetWidth) / 2;
+  }
+
   function openArchiveTab(tab) {
     if (!ARCHIVE_TABS.some((t) => t.id === tab)) return;
     const main = document.getElementById('main');
@@ -2802,6 +2917,7 @@
       const p = document.getElementById(`arch-panel-${t.id}`);
       if (p) p.hidden = t.id !== tab;
     });
+    centerActiveArchiveTab();
     currentRoute = { name: 'archive', tab };
     const hash = tab === 'lore' ? '#archive' : `#archive/${tab}`;
     if (location.hash !== hash) history.replaceState(null, '', hash);
@@ -2817,6 +2933,7 @@
     if (kind === 'lore') return loreCardHTML(L);
     if (kind === 'kuzia') return kuziaCardHTML(L);
     if (kind === 'book') return bookCardHTML(L);
+    if (kind === 'cards') return cardTileHTML(L);
     return verdictCardHTML(L);
   }
 
@@ -3169,7 +3286,7 @@
         const bonus = BONUS_BY_LEVEL.get(level.id);
         const startTip = bonus && !state.bonuses[bonus.level]
           ? `След ${catGen(bonus.cat)}: ${bonus.hint}`
-          : 'Нажмите на предмет, затем на коробку — или перетащите его.';
+          : 'Нажмите на предмет, затем на его коробку.';
         play.firstTipTimer = setTimeout(() => {
           if (play && play.stage === stage && play.mode === 'active' && !modal) {
             showTip(startTip);
@@ -3196,7 +3313,7 @@
     txt.innerHTML = html;
     tip.classList.add('is-show');
     clearTimeout(play.tipTimer);
-    play.tipTimer = setTimeout(() => { if (tip.isConnected) tip.classList.remove('is-show'); }, ms);
+    if (ms > 0) play.tipTimer = setTimeout(() => { if (tip.isConnected) tip.classList.remove('is-show'); }, ms);
   }
 
   function updatePillUI() {
@@ -3315,6 +3432,7 @@
 
   function deselect() {
     if (!play) { selectedId = null; selectedWildId = null; return; }
+    const hadWild = !!selectedWildId;
     if (selectedId) {
       const el = play.itemEls.get(selectedId);
       if (el) { el.classList.remove('is-selected'); el.setAttribute('aria-pressed', 'false'); }
@@ -3325,6 +3443,11 @@
     }
     selectedId = null;
     selectedWildId = null;
+    if (hadWild) {
+      clearTimeout(play.tipTimer);
+      const tip = document.getElementById('stage-tip');
+      if (tip) tip.classList.remove('is-show');
+    }
   }
 
   function toggleWildSelection(id) {
@@ -3342,7 +3465,7 @@
     const right = play.catById.get(item.cat);
     const boxName = right ? right.name : '';
     setHelper(`«${item.name}» лежит в коробке «Любые 5 вещей». Нажмите на коробку «${boxName}» или перетащите предмет — там его место.`);
-    showTip(`<b>${item.name}</b> — из «${boxName}». Нажмите на его коробку или перетащите.`);
+    showTip(`<b>${item.name}</b> — из «${boxName}». Нажмите на его коробку или перетащите.`, 0);
   }
 
   function toggleSelection(id) {
@@ -3602,6 +3725,10 @@
 
     refreshBlocked();
     updatePillUI();
+    if (catId === 'bonus' && !play.wildHinted) {
+      play.wildHinted = true;
+      showTip(`<b>«${cat.name}» — временная коробка.</b> Нажмите на вещь в ней и переложите в свою коробку.`, 6500);
+    }
     if (finalPlacedCount(a) >= play.room.items.length) finishRoom(level);
   }
 
@@ -3673,6 +3800,7 @@
     bag.results[level.id] = base;
     delete bag.attempts[level.id];
     save();
+    play.cardNew = !old;
 
     play.mode = 'done';
     play.result = base;
@@ -4966,6 +5094,7 @@
       case 'ny-restart-memory': sfx.click(); restartMemory(); break;
       case 'open-ny-completion': sfx.click(); openNyCompletion(Number(actEl.dataset.n)); break;
       case 'archive-tab': sfx.click(); openArchiveTab(actEl.dataset.tab); break;
+      case 'card-open': openCardModal(actEl.dataset.level); break;
       case 'secret': openSecret(actEl); break;
       case 'bonus': openBonus(actEl); break;
       case 'toggle-fullscreen': sfx.click(); toggleFullscreen(); break;
@@ -5232,6 +5361,7 @@
       document.title = 'Дневник сыщика · Граф Аверин';
       app.innerHTML = headerHTML('archive') + `<main id="main" tabindex="-1">${archiveHTML(route.tab)}</main>`;
       setupLists();
+      centerActiveArchiveTab();
     } else {
       currentRoute = { name: 'home' };
       if (location.hash !== '#home') history.replaceState(null, '', '#home');
