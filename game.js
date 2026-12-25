@@ -500,6 +500,10 @@
     return n + ' ' + word;
   }
 
+  function partWord(n) {
+    return n + ' ' + pluralWord(n, 'часть', 'части', 'частей');
+  }
+
   function pluralWord(n, one, few, many) {
     const a = Math.abs(n) % 100, b = a % 10;
     if (a > 10 && a < 20) return many;
@@ -909,6 +913,7 @@
     const vv = window.visualViewport;
     if (!vv) return;
     document.documentElement.style.setProperty('--vvh', Math.round(vv.height) + 'px');
+    scheduleBookRelayout();
   }
 
   function nextOpenLevel() {
@@ -999,7 +1004,7 @@
     } catch (err) { /* ignore */ }
     try {
       if (t.MainButton && typeof t.MainButton.show === 'function') {
-        const show = !modal && (route === 'home' || route === 'cases');
+        const show = !modal && route === 'cases';
         if (show) {
           const next = nextOpenLevel();
           let label = 'Дневник сыщика';
@@ -1807,7 +1812,7 @@
     const lastStory = level.id === LEVELS.length;
     const retelling = ret
       ? `<div class="book-unlock${lastStory ? ' is-finale' : ''}">
-          <div class="book-unlock-top"><span class="book-unlock-kicker">${UI.book} Книга · Рассказ ${level.id} из ${LEVELS.length} · ${pageWord(ret.pageCount)}</span><span class="book-unlock-part">${String(PARTS[level.part] || 'Часть').split(' · ')[0]}${lastStory ? ' · Финал' : ''}</span></div>
+          <div class="book-unlock-top"><span class="book-unlock-kicker">${UI.book} Книга · Рассказ ${level.id} из ${LEVELS.length} · ${partWord(ret.pageCount)}</span><span class="book-unlock-part">${String(PARTS[level.part] || 'Часть').split(' · ')[0]}${lastStory ? ' · Финал' : ''}</span></div>
           <h3 class="book-unlock-title">${ret.title}</h3>
           <p class="book-unlock-text">${ret.text}</p>
           <a class="btn btn-ghost btn-sm book-unlock-read" href="#book/${level.id}/1">${UI.book} Читать рассказ полностью ${UI.arrowRight}</a>
@@ -1933,7 +1938,7 @@
         <div class="quiz-read">
           <div class="quiz-read-top"><span>${UI.book} Рассказ № ${level.id}</span><b>${q.title}</b></div>
           <p>${story ? story.text : ''}</p>
-          <a class="quiz-read-more" href="#book/${level.id}/1">${UI.book} Читать рассказ полностью${story && story.pageCount ? ` · ${pageWord(story.pageCount)}` : ''} ${UI.arrowRight}</a>
+          <a class="quiz-read-more" href="#book/${level.id}/1">${UI.book} Читать рассказ полностью${story && story.pageCount ? ` · ${partWord(story.pageCount)}` : ''} ${UI.arrowRight}</a>
         </div>
         <div class="deduct quiz" id="quiz">
           <div class="deduct-head"><span class="deduct-ico" aria-hidden="true">?</span><h3>Вопрос по книге</h3></div>
@@ -2358,7 +2363,7 @@
       <div class="book-card-top"><span class="book-no">Рассказ ${L.id} из ${total}</span><span class="book-part">${partShort}${finale ? ' · Финал' : ''}</span></div>
       <h3 class="book-title">${story ? story.title : 'Рассказ ' + L.id}</h3>
       <p class="book-text">${story ? story.text : ''}</p>
-      <div class="book-meta">${story ? pageWord(story.pageCount) : ''} · многостраничный рассказ</div>
+      <div class="book-meta">${story ? partWord(story.pageCount) : ''} · многостраничный рассказ</div>
       <div class="book-foot"><span class="book-foot-case">${UI.book} Дело № ${L.id} · ${L.title}</span><a class="btn btn-primary btn-sm book-read-btn" href="#book/${L.id}/1">Читать ${UI.arrowRight}</a></div>
       ${finale ? '<p class="book-finale-note">Книга завершена: все 300 рассказов открыты.</p>' : ''}
     </article>`;
@@ -2842,7 +2847,7 @@
           <div class="kuzia-story-grid" data-list="kuzia" data-shown="${shown}">${kuziaCards}</div>
           ${listMoreHTML('kuzia', shown)}`)}
         ${panel('book', 'Книга за 300 рассказов', `
-          <div class="section-head"><h2>Книга за 300 рассказов</h2><p>Роман в 300 многостраничных рассказах — по 4 страницы каждый — открывается последовательно, по одному рассказу за каждое закрытое дело: ${closed} из ${LEVELS.length} открыто. На 300-м рассказе история заканчивается.</p></div>
+          <div class="section-head"><h2>Книга за 300 рассказов</h2><p>Роман в 300 многостраничных рассказах — по 4 части каждый — открывается последовательно, по одному рассказу за каждое закрытое дело: ${closed} из ${LEVELS.length} открыто. На 300-м рассказе история заканчивается.</p></div>
           <div class="book-grid" data-list="book" data-shown="${shown}">${bookCards}</div>
           ${listMoreHTML('book', shown)}`)}
         ${panel('cards', 'Карточки дел', `
@@ -2859,44 +2864,204 @@
     </div>`;
   }
 
-  function bookReaderHTML(level, story, page) {
-    const total = story.pageCount;
+  /* ─────────────── Читалка: страница по размеру экрана ─────────────── */
+  let bookView = null;
+  let bookResizeTimer = 0;
+  let bookFontsHooked = false;
+  let bookSwipe = null;
+
+  function bookFlow(story) {
+    const out = [];
+    story.pages.forEach((page) => {
+      const list = Array.isArray(page) ? page : [String(page || '')];
+      list.forEach((p) => { if (String(p || '').trim()) out.push(String(p)); });
+    });
+    return out;
+  }
+
+  function bookBlocksHTML(blocks) {
+    return blocks.map((b) => `<p${b.cont ? ' class="is-cont"' : ''}>${b.text}</p>`).join('');
+  }
+
+  function paginateBook(flow, textEl) {
+    const height = textEl.getBoundingClientRect().height;
+    if (!(height > 0)) return [];
+    const fits = () => textEl.scrollHeight <= height + 1;
+    const pages = [];
+    let cur = [];
+    const flush = () => { if (cur.length) { pages.push(cur); cur = []; } };
+    const blockOf = (pi, start, text, cont) => ({ pi, start, end: start + text.length, text, cont });
+    for (let pi = 0; pi < flow.length; pi += 1) {
+      let words = flow[pi].split(/\s+/).filter(Boolean);
+      let offset = 0;
+      let first = true;
+      while (words.length) {
+        const whole = blockOf(pi, offset, words.join(' '), !first);
+        textEl.innerHTML = bookBlocksHTML(cur.concat([whole]));
+        if (fits()) { cur.push(whole); break; }
+        let lo = 1, hi = words.length, best = 0;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          const b = blockOf(pi, offset, words.slice(0, mid).join(' '), !first);
+          textEl.innerHTML = bookBlocksHTML(cur.concat([b]));
+          if (fits()) { best = mid; lo = mid + 1; } else { hi = mid - 1; }
+        }
+        if (best <= 0) {
+          if (cur.length) { flush(); continue; }
+          const one = words[0];
+          cur.push(blockOf(pi, offset, one, !first));
+          flush();
+          offset += one.length + 1;
+          words = words.slice(1);
+          first = false;
+          continue;
+        }
+        const piece = words.slice(0, best).join(' ');
+        cur.push(blockOf(pi, offset, piece, !first));
+        flush();
+        offset += piece.length + 1;
+        words = words.slice(best);
+        first = false;
+      }
+    }
+    flush();
+    return pages;
+  }
+
+  function bookReaderHTML(level, story) {
     const partShort = String(PARTS[level.part] || 'Часть').split(' · ')[0];
-    const raw = story.pages[page - 1];
-    const list = Array.isArray(raw) ? raw : [String(raw || '')];
-    const paras = list.map((p) => `<p>${p}</p>`).join('');
-    const dots = story.pages.map((_, i) => {
-      const n = i + 1;
-      const on = n === page;
-      return `<a class="book-dot${on ? ' is-active' : ''}" href="#book/${level.id}/${n}" aria-label="Страница ${n} из ${total}"${on ? ' aria-current="page"' : ''}>${n}</a>`;
-    }).join('');
-    const prev = page > 1
-      ? `<a class="btn btn-ghost btn-sm book-nav-btn" rel="prev" href="#book/${level.id}/${page - 1}">${UI.arrowLeft} Назад</a>`
-      : `<a class="btn btn-ghost btn-sm book-nav-btn" href="#archive/book">${UI.arrowLeft} К книге</a>`;
-    const next = page < total
-      ? `<a class="btn btn-primary btn-sm book-nav-btn" rel="next" href="#book/${level.id}/${page + 1}">Дальше ${UI.arrowRight}</a>`
-      : `<a class="btn btn-primary btn-sm book-nav-btn" href="#archive/book">К книге ${UI.arrowRight}</a>`;
     return `<div class="page page-book">
       ${ambientHTML('archive')}
       <div class="book-reader">
         <div class="book-reader-bar">
           <a class="book-reader-back" href="#archive/book">${UI.arrowLeft}<span>${UI.book} К книге</span></a>
-          <span class="book-reader-count">Рассказ ${level.id} из ${LEVELS.length} · ${pageWord(total)}</span>
+          <span class="book-reader-count">Рассказ ${level.id} из ${LEVELS.length} · ${partWord(story.pageCount)}</span>
         </div>
         <article class="book-reader-card" aria-labelledby="book-reader-title">
-          <div class="book-reader-top"><span>${partShort}${level.id === LEVELS.length ? ' · Финал' : ''}</span><span>Страница ${page} из ${total}</span></div>
+          <div class="book-reader-top"><span>${partShort}${level.id === LEVELS.length ? ' · Финал' : ''}</span><span class="book-reader-place">Страница 1</span></div>
           <h1 class="book-reader-title" id="book-reader-title">${story.title}</h1>
           <div class="book-reader-case">${UI.book} Дело № ${level.id} · ${level.title}</div>
-          <div class="book-reader-text">${paras}</div>
+          <div class="book-reader-text"></div>
           <nav class="book-reader-pager" aria-label="Страницы рассказа">
-            ${prev}
-            <span class="book-reader-dots">${dots}</span>
-            ${next}
+            <a class="btn btn-ghost btn-sm book-nav-btn" rel="prev" href="#archive/book">${UI.arrowLeft} К книге</a>
+            <span class="book-reader-pos" aria-live="polite">1 / 1</span>
+            <a class="btn btn-primary btn-sm book-nav-btn" rel="next" href="#archive/book">К книге ${UI.arrowRight}</a>
           </nav>
         </article>
-        ${footerHTML(true)}
       </div>
     </div>`;
+  }
+
+  function paintBookPage() {
+    if (!bookView) return;
+    const { level, pages, page } = bookView;
+    const total = pages.length;
+    const textEl = document.querySelector('.book-reader-text');
+    const pagerEl = document.querySelector('.book-reader-pager');
+    const placeEl = document.querySelector('.book-reader-place');
+    if (!textEl || !pagerEl) return;
+    const blocks = pages[page] || [];
+    textEl.innerHTML = bookBlocksHTML(blocks);
+    textEl.scrollTop = 0;
+    if (placeEl) placeEl.textContent = `Страница ${page + 1} из ${total}`;
+    const prev = page > 0
+      ? `<a class="btn btn-ghost btn-sm book-nav-btn" rel="prev" href="#book/${level.id}/${page}">${UI.arrowLeft} Назад</a>`
+      : `<a class="btn btn-ghost btn-sm book-nav-btn" href="#archive/book">${UI.arrowLeft} К книге</a>`;
+    const next = page < total - 1
+      ? `<a class="btn btn-primary btn-sm book-nav-btn" rel="next" href="#book/${level.id}/${page + 2}">Дальше ${UI.arrowRight}</a>`
+      : `<a class="btn btn-primary btn-sm book-nav-btn" href="#archive/book">К книге ${UI.arrowRight}</a>`;
+    pagerEl.innerHTML = `${prev}<span class="book-reader-pos" aria-live="polite">${page + 1} / ${total}</span>${next}`;
+  }
+
+  function findBookPage(pages, anchor) {
+    if (!anchor) return -1;
+    for (let p = 0; p < pages.length; p += 1) {
+      for (const b of pages[p]) {
+        if (b.pi === anchor.pi && anchor.start >= b.start && anchor.start < b.end) return p;
+      }
+    }
+    return -1;
+  }
+
+  function setupBookReader(level, story, wantedPage, anchor) {
+    const textEl = document.querySelector('.book-reader-text');
+    if (!textEl) { bookView = null; return; }
+    textEl.innerHTML = '';
+    const flow = bookFlow(story);
+    let pages = paginateBook(flow, textEl);
+    if (!pages.length) pages = [[{ pi: 0, start: 0, end: (flow[0] || '').length, text: flow[0] || '', cont: false }]];
+    let idx = anchor ? findBookPage(pages, anchor) : -1;
+    if (idx < 0) idx = Math.max(0, Math.min(pages.length - 1, (wantedPage || 1) - 1));
+    bookView = { level, story, pages, page: idx };
+    paintBookPage();
+    // if the painted pager changed available height, repaginate once keeping the same text position
+    if (textEl.scrollHeight > textEl.clientHeight + 1) {
+      const first = (pages[idx] || [])[0];
+      const keep = first ? { pi: first.pi, start: first.start } : null;
+      textEl.innerHTML = '';
+      pages = paginateBook(flow, textEl);
+      if (!pages.length) pages = [[{ pi: 0, start: 0, end: (flow[0] || '').length, text: flow[0] || '', cont: false }]];
+      idx = keep ? findBookPage(pages, keep) : -1;
+      if (idx < 0) idx = Math.max(0, Math.min(pages.length - 1, (wantedPage || 1) - 1));
+      bookView = { level, story, pages, page: idx };
+      paintBookPage();
+    }
+    const canon = `#book/${level.id}/${idx + 1}`;
+    if (location.hash !== canon) history.replaceState(null, '', canon);
+    currentRoute = { name: 'book', id: level.id, page: idx + 1 };
+    if (!bookFontsHooked && document.fonts && document.fonts.ready) {
+      bookFontsHooked = true;
+      document.fonts.ready.then(() => {
+        if (bookView && currentRoute.name === 'book') relayoutBook();
+      }).catch(() => {});
+    }
+  }
+
+  function relayoutBook() {
+    if (!bookView || currentRoute.name !== 'book') return;
+    const page = bookView.pages[bookView.page] || [];
+    const first = page[0];
+    const anchor = first ? { pi: first.pi, start: first.start } : null;
+    setupBookReader(bookView.level, bookView.story, bookView.page + 1, anchor);
+  }
+
+  function scheduleBookRelayout() {
+    if (!bookView || currentRoute.name !== 'book') return;
+    clearTimeout(bookResizeTimer);
+    bookResizeTimer = setTimeout(() => { bookResizeTimer = 0; relayoutBook(); }, 110);
+  }
+
+  function bookTurn(delta) {
+    if (!bookView || currentRoute.name !== 'book' || modal) return;
+    const next = bookView.page + delta;
+    if (next < 0 || next >= bookView.pages.length) return;
+    location.hash = `#book/${bookView.level.id}/${next + 1}`;
+  }
+
+  function onBookPointerDown(e) {
+    if (currentRoute.name !== 'book' || !bookView || modal) return;
+    if (e.isPrimary === false) return;
+    if (e.target && e.target.closest && e.target.closest('a,button,input,textarea,select')) return;
+    bookSwipe = { x: e.clientX, y: e.clientY, id: e.pointerId, t: Date.now() };
+  }
+
+  function onBookPointerUp(e) {
+    if (!bookSwipe || e.pointerId !== bookSwipe.id) return;
+    const s = bookSwipe;
+    bookSwipe = null;
+    if (currentRoute.name !== 'book' || !bookView) return;
+    const dx = e.clientX - s.x;
+    const dy = e.clientY - s.y;
+    const dt = Date.now() - s.t;
+    if (Math.abs(dx) < 44 || Math.abs(dx) < Math.abs(dy) * 1.25 || dt > 900) return;
+    bookTurn(dx < 0 ? 1 : -1);
+  }
+
+  function cleanupBook() {
+    clearTimeout(bookResizeTimer);
+    bookResizeTimer = 0;
+    bookSwipe = null;
+    bookView = null;
   }
 
   function centerActiveArchiveTab() {
@@ -5135,6 +5300,14 @@
   }
 
   function onKeyDown(e) {
+    if (currentRoute.name === 'book' && !modal && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+      const t = e.target && e.target.closest ? e.target.closest('input,textarea,select') : null;
+      if (!t && bookView) {
+        const next = bookView.page + (e.key === 'ArrowRight' ? 1 : -1);
+        if (next >= 0 && next < bookView.pages.length) { e.preventDefault(); bookTurn(e.key === 'ArrowRight' ? 1 : -1); }
+      }
+      return;
+    }
     if (modal) {
       if (e.key === 'Escape') {
         if (modal.dismissible) { e.preventDefault(); closeModal(); }
@@ -5206,6 +5379,7 @@
     cleanupKuzia();
     cleanupMemory();
     cleanupLists();
+    cleanupBook();
     clearModalDOM();
     document.body.classList.toggle('sound-on', state.sound);
 
@@ -5342,13 +5516,10 @@
         return;
       }
       const story = bookStory(level.id);
-      const count = story.pageCount;
-      const page = Math.max(1, Math.min(count, route.page || 1));
-      const canon = `#book/${level.id}/${page}`;
-      if (location.hash !== canon) history.replaceState(null, '', canon);
-      currentRoute = { name: 'book', id: level.id, page };
+      currentRoute = { name: 'book', id: level.id, page: route.page || 1 };
       document.title = `${story.title} · Книга · Граф Аверин`;
-      app.innerHTML = headerHTML('archive') + `<main id="main" tabindex="-1">${bookReaderHTML(level, story, page)}</main>`;
+      app.innerHTML = headerHTML('archive') + `<main id="main" class="main-book" tabindex="-1">${bookReaderHTML(level, story)}</main>`;
+      setupBookReader(level, story, route.page || 1);
       markPageIn();
       window.scrollTo(0, 0);
       syncTgChrome();
@@ -5383,9 +5554,13 @@
 
   document.addEventListener('click', onClick);
   document.addEventListener('pointerdown', onPointerDown);
+  document.addEventListener('pointerdown', onBookPointerDown);
   window.addEventListener('pointermove', onPointerMove, { passive: false });
   window.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('pointerup', onBookPointerUp);
+  window.addEventListener('pointercancel', (e) => { if (bookSwipe && e.pointerId === bookSwipe.id) bookSwipe = null; });
   window.addEventListener('pointercancel', onPointerCancel);
+  window.addEventListener('resize', scheduleBookRelayout);
   window.addEventListener('blur', () => { if (drag) onPointerCancel(); });
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('focus', tgLockSwipes);
