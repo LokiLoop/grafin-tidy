@@ -18,8 +18,17 @@ const TEXT_HELP = [
   '• Присматривайтесь к комнате: в каждом деле спрятан тайник с находкой для дневника, а в 20 делах Сея и Фрида из семьи Дьяченко оставили кошачьи следы с подарками.',
   '• После уборки комнаты сыграйте за Кузю в «Три в ряд», а затем ответьте на вопрос по книге — верный ответ закроет дело и откроет следующее.',
   '• Сложность игры («Уютная», «Сыщик», «Туман») меняется в настройках — шестерёнка в шапке игры.',
+  '• /daily — «След дня»: короткая загадка на внимание и логику, одна попытка, разбор и серия верных ответов. Она же ждёт в дневнике во вкладке «След дня».',
   '• Прогресс привязан к вашему Telegram ID, хранится в облаке Telegram и в защищённом serverless-хранилище.',
   '• /rating — живой рейтинг сыщиков: дела, звёзды и находки; /week — рейтинг за неделю. Таблица также есть в дневнике.',
+].join('\n');
+
+const TEXT_DAILY = [
+  'След дня — «Граф Аверин · Уютные дела»',
+  '',
+  'Кузя оставил на столе короткую загадку на внимание и логику. Одна попытка, разбор после ответа и общая статистика сыщиков. Верные ответы подряд собирают серию наблюдений и награды.',
+  '',
+  'Сегодняшний след ждёт в игре — кнопка ниже.',
 ].join('\n');
 
 const KEYBOARD = {
@@ -28,6 +37,9 @@ const KEYBOARD = {
 // web_app-кнопка не принимает startapp, поэтому период передаём параметром ?r=week и якорем вкладки.
 const WEEK_KEYBOARD = {
   inline_keyboard: [[{ text: 'Открыть недельный рейтинг', web_app: { url: APP_URL + '?r=week#archive/rating' } }]],
+};
+const DAILY_KEYBOARD = {
+  inline_keyboard: [[{ text: 'Открыть след дня', web_app: { url: APP_URL + '#archive/daily' } }]],
 };
 
 function plural(n, one, few, many) {
@@ -76,6 +88,10 @@ function ratingText(data) {
 export default async function (message) {
   const chatId = message.chat.id;
   const text = (message.text || '').trim();
+  if (/^\/daily(@\w+)?(\s|$)/.test(text)) {
+    await api.sendMessage({ chat_id: chatId, text: TEXT_DAILY, reply_markup: DAILY_KEYBOARD, disable_web_page_preview: true });
+    return;
+  }
   const cmd = /^\/(rating|top|week)(@\w+)?(\s|$)/.exec(text);
   if (cmd) {
     const scope = cmd[1] === 'week' ? 'week' : 'all';

@@ -34,6 +34,7 @@
     { id: 'kuzia', label: 'Кузины расследования' },
     { id: 'book', label: 'Книга за 300 рассказов' },
     { id: 'cards', label: 'Карточки дел' },
+    { id: 'daily', label: 'След дня' },
     { id: 'trophies', label: 'Награды сыщика' },
     { id: 'rating', label: 'Рейтинг сыщиков' },
   ];
@@ -688,7 +689,7 @@
     return { attempts: {}, results: {}, secrets: {}, sniff: {}, kuzia: {}, memory: {} };
   }
   function freshState() {
-    return { sound: true, vibration: true, results: {}, secrets: {}, bonuses: {}, trophies: {}, sniff: {}, kuzia: {}, newyear: {}, ny: freshNyBag(), difficulty: 'normal', attempts: {}, ts: 0, uid: '' };
+    return { sound: true, vibration: true, results: {}, secrets: {}, bonuses: {}, trophies: {}, daily: { days: {} }, sniff: {}, kuzia: {}, newyear: {}, ny: freshNyBag(), difficulty: 'normal', attempts: {}, ts: 0, uid: '' };
   }
   function freshAttempt() {
     return { placed: [], assign: {}, errors: 0, hints: 0, kuzia: 0 };
@@ -770,6 +771,15 @@
       }
       if (d.bonuses && typeof d.bonuses === 'object') {
         BONUSES.forEach((b) => { if (d.bonuses[b.level]) base.bonuses[b.level] = true; });
+      }
+      if (d.daily && typeof d.daily === 'object' && d.daily.days && typeof d.daily.days === 'object') {
+        Object.keys(d.daily.days).filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k)).sort().slice(-90).forEach((k) => {
+          const e = d.daily.days[k];
+          if (!e || typeof e !== 'object') return;
+          const c = Number(e.c);
+          if (!Number.isInteger(c) || c < 0 || c > 3) return;
+          base.daily.days[k] = { c, ok: e.ok ? 1 : 0 };
+        });
       }
       if (d.trophies && typeof d.trophies === 'object') {
         Object.keys(d.trophies).slice(0, 64).forEach((id) => {
@@ -1193,6 +1203,88 @@
     return !!r && (Number(r.stars) || 0) >= 3;
   });
 
+  // «След дня»: загадка выбирается по московской дате и одна для всех сыщиков.
+  const DAILY_RIDDLES = Array.isArray(window.DAILY_RIDDLES) ? window.DAILY_RIDDLES : [];
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const MSK_OFFSET = 3 * 60 * 60 * 1000;
+  const WEEKDAY_SHORT = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+  const MONTHS_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+  function mskDateKey(now = Date.now()) { return new Date(now + MSK_OFFSET).toISOString().slice(0, 10); }
+  function dayNumberFromKey(key) {
+    if (typeof key !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(key)) return NaN;
+    return Math.floor(Date.parse(key + 'T00:00:00Z') / DAY_MS);
+  }
+  function dateKeyFromDayNumber(n) { return new Date(n * DAY_MS).toISOString().slice(0, 10); }
+  function dailyToday() {
+    const key = mskDateKey();
+    const n = dayNumberFromKey(key);
+    const idx = DAILY_RIDDLES.length ? ((n % DAILY_RIDDLES.length) + DAILY_RIDDLES.length) % DAILY_RIDDLES.length : 0;
+    return { key, n, idx, riddle: DAILY_RIDDLES[idx] || null };
+  }
+  function ensureDailyDays() {
+    if (!state || typeof state !== 'object') return {};
+    if (!state.daily || typeof state.daily !== 'object') state.daily = { days: {} };
+    if (!state.daily.days || typeof state.daily.days !== 'object') state.daily.days = {};
+    return state.daily.days;
+  }
+  function trimDailyDays() {
+    const days = ensureDailyDays();
+    const keys = Object.keys(days).sort();
+    while (keys.length > 90) { const k = keys.shift(); delete days[k]; }
+  }
+  function dailyEntry(key) {
+    const days = state && state.daily && state.daily.days;
+    const e = days && typeof days === 'object' ? days[key] : null;
+    return e && typeof e === 'object' ? e : null;
+  }
+  function dailySolvedCount() {
+    const days = state && state.daily && state.daily.days;
+    if (!days || typeof days !== 'object') return 0;
+    return Object.keys(days).filter((k) => days[k] && days[k].ok === 1).length;
+  }
+  function dailyBestStreak() {
+    const days = state && state.daily && state.daily.days;
+    if (!days || typeof days !== 'object') return 0;
+    const nums = Object.keys(days).filter((k) => days[k] && days[k].ok === 1).map(dayNumberFromKey).filter(Number.isFinite).sort((a, b) => a - b);
+    let best = 0;
+    let cur = 0;
+    let prev = null;
+    nums.forEach((n) => {
+      cur = prev != null && n === prev + 1 ? cur + 1 : 1;
+      if (cur > best) best = cur;
+      prev = n;
+    });
+    return best;
+  }
+  function dailyCurrentStreak(todayKey, todayNum) {
+    let n = todayNum;
+    const today = dailyEntry(todayKey);
+    if (today) {
+      if (today.ok !== 1) return 0;
+    } else {
+      n -= 1;
+    }
+    let streak = 0;
+    while (streak < 400) {
+      const e = dailyEntry(dateKeyFromDayNumber(n));
+      if (!e || e.ok !== 1) break;
+      streak += 1;
+      n -= 1;
+    }
+    return streak;
+  }
+  function dailyDayLabel(key) {
+    const n = dayNumberFromKey(key);
+    if (!Number.isFinite(n)) return '';
+    const d = new Date(n * DAY_MS);
+    return `${d.getUTCDate()} ${MONTHS_GEN[d.getUTCMonth()]}`;
+  }
+  function dailyWeekdayLabel(key) {
+    const n = dayNumberFromKey(key);
+    if (!Number.isFinite(n)) return '';
+    return ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'][new Date(n * DAY_MS).getUTCDay()];
+  }
+
   // Награды сыщика: открываются сами по мере прохождения, дата получения хранится в state.trophies.
   const TROPHY_DEFS = [
     { id: 'first', icon: 'magnifier', title: 'Первое дело', text: 'Закрыть первое дело', target: 1, value: () => closedCount() },
@@ -1211,6 +1303,8 @@
     { id: 'kuzia-10', icon: 'fish', title: 'Кузин талант', text: 'Выиграть 10 партий в «Три в ряд»', target: 10, value: () => kuziaWinsCount() },
     { id: 'ny-10', icon: 'scarf', title: 'Новогодний сыщик', text: 'Пройти 10 зимних дел', target: 10, value: () => nyClosedCount() },
     { id: 'ny-30', icon: 'bell', title: 'Покоритель зимы', text: 'Пройти все 30 зимних дел', target: 30, value: () => nyClosedCount() },
+    { id: 'daily-1', icon: 'note', title: 'Первый след', text: 'Разгадать загадку дня', target: 1, value: () => dailySolvedCount() },
+    { id: 'daily-7', icon: 'candle', title: 'Неделя наблюдений', text: 'Разгадать загадки дня 7 дней подряд', target: 7, value: () => dailyBestStreak() },
   ];
   const trophyValue = (t) => {
     let v = 0;
@@ -1838,6 +1932,7 @@
       ['Ответьте по книге', 'После победы Кузи прочитайте рассказ и выберите верный вариант. Верный ответ закрывает дело и открывает следующий рассказ и следующее дело; неверные варианты можно отбрасывать без ограничений.'],
       ['Собирайте звёзды', 'Число подсказок и строгость звёзд зависят от сложности в настройках. Лучший результат сохраняется при переигровке.'],
       ['Новогодняя игра', 'На главной есть отдельная «Новогодняя игра»: 30 зимних дел. В каждом — поиск предметов (16, 36 или 72 по сложности) по коробкам, «Три в ряд» за Кузю и «Мемори Сеи и Фриды»: 12 карточек и 6 пар. Пройдите все три этапа, чтобы открыть следующее дело.'],
+      ['След дня', 'В дневнике во вкладке «След дня» каждый день по Москве появляется новая короткая загадка на внимание и логику — одна для всех сыщиков. Попытка одна, после ответа показываются разбор и статистика. Верные ответы подряд собирают серию и награды «Первый след» и «Неделя наблюдений».'],
     ];
     const html = `
       <div class="modal-head">
@@ -3373,7 +3468,7 @@
         </div>
       </article>`;
     }).join('');
-    return `<div class="section-head"><h2>Награды сыщика</h2><p>Шестнадцать наград открываются сами по мере прохождения: ${unlocked} из ${total} получено. Загляните сюда после закрытого дела или новой победы за Кузю.</p></div>
+    return `<div class="section-head"><h2>Награды сыщика</h2><p>Награды открываются сами по мере прохождения: ${unlocked} из ${total} получено. Загляните сюда после закрытого дела, новой победы за Кузю или разгаданного следа дня.</p></div>
       <div class="trophy-hero">
         <span class="trophy-hero-medal" aria-hidden="true">${iconSvg('cup')}</span>
         <div class="trophy-hero-body">
@@ -3383,6 +3478,220 @@
         </div>
       </div>
       <div class="trophy-grid">${cards}</div>`;
+  }
+
+  // ── «След дня»: отображение, ответ и общая статистика из serverless-KV ──
+  const dailyRemote = { key: '', total: 0, counts: null, loaded: false, loading: false, yourChoice: null };
+  const DAILY_LETTERS = ['А', 'Б', 'В', 'Г'];
+
+  function dailyCountsFor(key) {
+    if (dailyRemote.key !== key) return null;
+    return Array.isArray(dailyRemote.counts) && dailyRemote.counts.length === 4 ? dailyRemote.counts : null;
+  }
+
+  function dailyStatsHTML(info, r) {
+    const counts = dailyCountsFor(info.key);
+    if (!counts) {
+      if (!tgServerless()) return `<p class="daily-stats-note">Общая статистика ответов доступна в Telegram.</p>`;
+      return `<p class="daily-stats-note">${dailyRemote.key === info.key && dailyRemote.loading ? 'Считаем ответы сыщиков…' : 'Статистика появится чуть позже.'}</p>`;
+    }
+    const total = counts.reduce((sum, n) => sum + n, 0);
+    if (!total) return `<p class="daily-stats-note">Сегодня вы первый сыщик, который оставил ответ.</p>`;
+    const rows = r.opts.map((text, i) => {
+      const pct = Math.round((counts[i] / total) * 100);
+      const word = pluralWord(counts[i], 'ответ', 'ответа', 'ответов');
+      return `<div class="daily-stat-row${i === r.a ? ' is-correct' : ''}">
+        <span class="daily-stat-letter">${DAILY_LETTERS[i]}</span>
+        <div class="daily-stat-body">
+          <div class="daily-stat-top"><span class="daily-stat-text">${escHtml(text)}</span><span class="daily-stat-num">${counts[i]} ${word} · ${pct}%</span></div>
+          <div class="daily-stat-bar"><i style="width:${pct}%"></i></div>
+        </div>
+      </div>`;
+    }).join('');
+    return `<div class="daily-stats" aria-label="Как ответили сыщики">
+      <div class="daily-stats-head"><b>Как ответили сыщики</b><span>${total} ${pluralWord(total, 'ответ', 'ответа', 'ответов')} за сегодня</span></div>
+      ${rows}
+    </div>`;
+  }
+
+  function dailyResultHTML(info, entry, r) {
+    const ok = entry.ok === 1;
+    const picked = entry.c;
+    const correctText = r.opts[r.a];
+    return `<div class="daily-result ${ok ? 'is-ok' : 'is-wrong'}">
+      <div class="daily-result-head">
+        <span class="daily-result-ico" aria-hidden="true">${ok ? UI.check : UI.alert}</span>
+        <div><b>${ok ? 'Верно!' : 'Не в этот раз'}</b><span>${ok ? 'След раскрыт.' : `Правильный ответ: «${escHtml(correctText)}»`}</span></div>
+      </div>
+      <p class="daily-why">${escHtml(r.why)}</p>
+      ${dailyStatsHTML(info, r)}
+    </div>`;
+  }
+
+  function dailyWeekHTML(todayKey, todayNum) {
+    return Array.from({ length: 7 }, (_, i) => {
+      const num = todayNum - 6 + i;
+      const key = dateKeyFromDayNumber(num);
+      const e = dailyEntry(key);
+      const cls = 'daily-day' + (e && e.ok === 1 ? ' is-ok' : e ? ' is-wrong' : '') + (key === todayKey ? ' is-today' : '');
+      const label = e && e.ok === 1 ? 'верно' : e ? 'неверно' : 'нет ответа';
+      return `<span class="${cls}" title="${escHtml(key)}: ${label}" aria-label="${escHtml(key)}: ${label}"><i aria-hidden="true">${e && e.ok === 1 ? UI.check : e ? UI.close : ''}</i><span>${WEEKDAY_SHORT[new Date(num * DAY_MS).getUTCDay()]}</span></span>`;
+    }).join('');
+  }
+
+  function dailyLiveHTML() {
+    const info = dailyToday();
+    if (!info.riddle) return '';
+    const r = info.riddle;
+    const entry = dailyEntry(info.key);
+    const answered = !!entry;
+    const ok = answered && entry.ok === 1;
+    const current = dailyCurrentStreak(info.key, info.n);
+    const best = dailyBestStreak();
+    const solved = dailySolvedCount();
+    const options = r.opts.map((text, i) => {
+      let cls = 'daily-option';
+      if (answered) {
+        if (i === r.a) cls += ' is-correct';
+        else if (i === entry.c) cls += ' is-wrong is-picked';
+        else cls += ' is-dim';
+        if (i === entry.c && i === r.a) cls += ' is-picked';
+      }
+      const mark = answered && i === r.a ? `<span class="daily-option-mark" aria-hidden="true">${UI.check}</span>`
+        : answered && i === entry.c ? `<span class="daily-option-mark" aria-hidden="true">${UI.close}</span>` : '';
+      return `<button class="${cls}" type="button" data-action="daily-choice" data-choice="${i}"${answered ? ' disabled' : ''}${answered && i === entry.c ? ' aria-pressed="true"' : ''}>
+        <span class="daily-option-letter">${DAILY_LETTERS[i]}</span>
+        <span class="daily-option-text">${escHtml(text)}</span>${mark}
+      </button>`;
+    }).join('');
+    const statusChip = answered
+      ? `<span class="daily-chip ${ok ? 'is-ok' : 'is-wrong'}">${ok ? UI.check : UI.close} ${ok ? 'Верно' : 'Будет в следующий раз'}</span>`
+      : `<span class="daily-chip">${UI.paw} Ждёт ответа</span>`;
+    return `<div class="daily-layout">
+      <article class="daily-card${answered ? ' is-answered' : ''}">
+        <div class="daily-card-head">
+          <span class="daily-card-medal" aria-hidden="true">${iconSvg(r.icon)}</span>
+          <div class="daily-card-titles">
+            <span class="daily-kicker">Загадка № ${info.idx + 1} из ${DAILY_RIDDLES.length} · ${dailyDayLabel(info.key)}</span>
+            <h3>${escHtml(r.title)}</h3>
+          </div>
+          ${statusChip}
+        </div>
+        <p class="daily-question">${escHtml(r.q)}</p>
+        <div class="daily-options" role="group" aria-label="Варианты ответа">${options}</div>
+        ${answered
+          ? dailyResultHTML(info, entry, r)
+          : `<p class="daily-rule">${UI.paw} Одна попытка. После ответа Кузя покажет разбор и то, как ответили другие сыщики.</p>`}
+      </article>
+      <aside class="daily-side" aria-label="Серия наблюдений">
+        <div class="daily-streak-card">
+          <span class="daily-side-kicker">Серия наблюдений</span>
+          <div class="daily-streak"><b>${current}</b><span>${pluralWord(current, 'день', 'дня', 'дней')} подряд</span></div>
+          <p class="daily-streak-text">${current > 0
+            ? (answered && ok ? 'След раскрыт — серия продолжается.' : 'Сегодняшний след ещё ждёт разгадки.')
+            : (answered ? 'Ошибка обнулила серию — завтра начнём заново.' : 'Разгадайте сегодняшний след, чтобы начать серию.')}</p>
+          <div class="daily-week" aria-label="Последние семь дней">${dailyWeekHTML(info.key, info.n)}</div>
+          <div class="daily-side-foot"><span>Лучшая серия: <b>${best}</b></span><span>Разгадано: <b>${solved}</b></span></div>
+        </div>
+        <div class="daily-note">
+          <span class="daily-note-ico" aria-hidden="true">${iconSvg('candle')}</span>
+          <p><b>Как это работает.</b> Каждый день по московскому времени появляется одна новая загадка. Верные ответы подряд копят серию, а в наградах сыщика ждут «Первый след» и «Неделя наблюдений».</p>
+        </div>
+      </aside>
+    </div>`;
+  }
+
+  function dailyPanelHTML() {
+    return `<div class="section-head"><h2>След дня</h2><p>Короткая загадка на внимание и логику — одна для всех сыщиков, с разбором и живой статистикой ответов.</p></div>
+      <div data-daily-live>${dailyLiveHTML()}</div>`;
+  }
+
+  function repaintDaily() {
+    const boxes = $$('[data-daily-live]');
+    if (!boxes.length) return;
+    const html = dailyLiveHTML();
+    boxes.forEach((box) => { box.innerHTML = html; });
+  }
+
+  function applyDailyRemote(info, res) {
+    if (!res || res.stale || res.date !== info.key) return false;
+    dailyRemote.key = info.key;
+    dailyRemote.loaded = true;
+    dailyRemote.loading = false;
+    dailyRemote.total = Math.max(0, Math.floor(Number(res.total)) || 0);
+    if (Array.isArray(res.counts) && res.counts.length === 4) {
+      dailyRemote.counts = res.counts.map((n) => Math.max(0, Math.floor(Number(n)) || 0));
+    }
+    if (Number.isInteger(res.yourChoice) && res.yourChoice >= 0 && res.yourChoice <= 3) {
+      dailyRemote.yourChoice = res.yourChoice;
+      const days = ensureDailyDays();
+      const local = days[info.key];
+      const ok = res.yourChoice === info.riddle.a ? 1 : 0;
+      if (!local || local.c !== res.yourChoice || local.ok !== ok) {
+        days[info.key] = { c: res.yourChoice, ok };
+        trimDailyDays();
+        save();
+      }
+    }
+    return true;
+  }
+
+  function submitDailyAnswer(info, choice) {
+    return serverCall('daily', { op: 'answer', date: info.key, choice }, 8000).then((res) => {
+      if (dailyRemote.key !== info.key) return null;
+      if (res && res.stale) {
+        loadDailyRemote(true);
+        repaintDaily();
+        return res;
+      }
+      if (res) applyDailyRemote(info, res);
+      repaintDaily();
+      return res;
+    });
+  }
+
+  function loadDailyRemote(force) {
+    const info = dailyToday();
+    if (!info.riddle || !tgServerless()) return;
+    if (!force && dailyRemote.key === info.key && (dailyRemote.loading || dailyRemote.loaded)) return;
+    dailyRemote.key = info.key;
+    dailyRemote.loading = true;
+    dailyRemote.loaded = false;
+    dailyRemote.counts = null;
+    dailyRemote.yourChoice = null;
+    serverCall('daily', { op: 'get', date: info.key }, 7000).then((res) => {
+      if (dailyRemote.key !== info.key) return;
+      dailyRemote.loading = false;
+      if (!res || res.stale || res.date !== info.key) { repaintDaily(); return; }
+      dailyRemote.loaded = true;
+      dailyRemote.total = Math.max(0, Math.floor(Number(res.total)) || 0);
+      if (res.yourChoice == null) {
+        const local = dailyEntry(info.key);
+        if (local && Number.isInteger(local.c) && local.c >= 0 && local.c <= 3) {
+          submitDailyAnswer(info, local.c);
+          return;
+        }
+      } else {
+        applyDailyRemote(info, res);
+      }
+      repaintDaily();
+    });
+  }
+
+  function answerDaily(choice) {
+    const info = dailyToday();
+    if (!info.riddle || !Number.isInteger(choice) || choice < 0 || choice > 3) return;
+    const days = ensureDailyDays();
+    if (days[info.key]) return;
+    const ok = choice === info.riddle.a;
+    days[info.key] = { c: choice, ok: ok ? 1 : 0 };
+    trimDailyDays();
+    dailyRemote.counts = null;
+    if (ok) sfx.hint(); else sfx.verdictWrong();
+    save();
+    repaintDaily();
+    if (!tgServerless()) return;
+    submitDailyAnswer(info, choice);
   }
 
   function archiveHTML(tab) {
@@ -3449,7 +3758,7 @@
           <div>
             <p class="eyebrow" style="color:#8a6432">Дневник сыщика</p>
             <h1 class="archive-title">Записки о делах</h1>
-            <p class="archive-lead">Восемь разделов дневника: находки Кузи, 20 секретов Сеи и Фриды, выводы сыщика по книге, партии в «Кузины расследования», роман в 300 многостраничных рассказах, карточки дел, награды сыщика и живой рейтинг. Переключайте вкладки — всё, что найдено, собрано и разгадано, остаётся под рукой.</p>
+            <p class="archive-lead">Девять разделов дневника: находки Кузи, 20 секретов Сеи и Фриды, выводы сыщика по книге, партии в «Кузины расследования», роман в 300 многостраничных рассказах, карточки дел, след дня, награды сыщика и живой рейтинг. Переключайте вкладки — всё, что найдено, собрано и разгадано, остаётся под рукой.</p>
           </div>
           <div class="archive-stats">
             ${stats.map((s) => `<div class="archive-stat"><b>${s[0]}</b><span>${s[1]}</span></div>`).join('')}
@@ -3480,6 +3789,7 @@
           ${unlockedForCards.length
             ? `<div class="case-card-grid" data-list="cards" data-shown="${cardsShown}">${cardTiles}</div>${cardsMoreHTML(cardsShown, unlockedForCards.length)}`
             : `<div class="case-card-empty"><span class="case-card-empty-ico">${UI.lock}</span><p><b>Карточек пока нет.</b> Пройдите комнату первого дела — и карточка появится здесь.</p></div>`}`)}
+        ${panel('daily', 'След дня', dailyPanelHTML())}
         ${panel('trophies', 'Награды сыщика', trophyPanelHTML())}
         ${panel('rating', 'Рейтинг сыщиков', `
           <div class="section-head"><h2>Рейтинг сыщиков</h2><p>Живая таблица Telegram-игроков: закрытые дела, звёзды и находки. Сводка хранится в защищённом serverless-хранилище (KV) и привязана к проверенному Telegram ID.</p></div>
@@ -3723,6 +4033,7 @@
     main.scrollTop = 0;
     window.scrollTo(0, 0);
     setupLists();
+    if (tab === 'daily') loadDailyRemote(false);
   }
 
   /* ─────────────── Ленивая подгрузка списков дел и дневника ─────────────── */
@@ -5902,6 +6213,7 @@
         break;
       }
       case 'share-rating': sfx.click(); shareRating(); break;
+      case 'daily-choice': answerDaily(Number(actEl.dataset.choice)); break;
       case 'card-open': openCardModal(actEl.dataset.level); break;
       case 'secret': openSecret(actEl); break;
       case 'bonus': openBonus(actEl); break;
@@ -6228,6 +6540,7 @@
       app.innerHTML = headerHTML('archive') + `<main id="main" tabindex="-1">${archiveHTML(route.tab)}</main>`;
       setupLists();
       centerActiveArchiveTab();
+      if (route.tab === 'daily') loadDailyRemote(false);
     } else {
       currentRoute = { name: 'home' };
       if (location.hash !== '#home') history.replaceState(null, '', '#home');
