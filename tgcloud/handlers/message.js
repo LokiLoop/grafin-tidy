@@ -92,6 +92,25 @@ function dailyText(status, name) {
   return lines.join('\n');
 }
 
+// Кнопка «Поделиться следом» в /daily: тот же текст, что и в игре.
+function dailyShareUrl(status) {
+  const lines = [
+    '«След дня» в «Граф Аверин · Уютные дела»',
+    status.ok ? 'Сегодня разгадано ✅' : 'Сегодня не угадано ❌',
+    `${status.grid} — последние 7 дней`,
+  ];
+  if (status.streak > 0) lines.push(`Серия: ${status.streak} ${plural(status.streak, 'день', 'дня', 'дней')} подряд.`);
+  lines.push('Попробуйте разгадать сегодняшний след!');
+  return 'https://t.me/share/url?url=' + encodeURIComponent('https://t.me/Averin_Game_bot?startapp=daily') +
+    '&text=' + encodeURIComponent(lines.join('\n'));
+}
+
+function dailyKeyboard(status) {
+  const rows = [[{ text: 'Открыть след дня', web_app: { url: APP_URL + '#archive/daily' } }]];
+  if (status && status.answered) rows.push([{ text: 'Поделиться следом', url: dailyShareUrl(status) }]);
+  return { inline_keyboard: rows };
+}
+
 const KEYBOARD = {
   inline_keyboard: [[{ text: 'Открыть игру', web_app: { url: APP_URL } }]],
 };
@@ -425,7 +444,7 @@ export default async function (message) {
         console.error(err);
       }
     }
-    await api.sendMessage({ chat_id: chatId, text: dailyText(status, displayName(from)), reply_markup: DAILY_KEYBOARD, disable_web_page_preview: true });
+    await api.sendMessage({ chat_id: chatId, text: dailyText(status, displayName(from)), reply_markup: dailyKeyboard(status), disable_web_page_preview: true });
     return;
   }
   if (/^\/quests(@\w+)?(\s|$)/.test(text) || startPayload === 'quests') {

@@ -104,13 +104,26 @@ export function dailyInfo(state, now = Date.now()) {
   return { solved, streak };
 }
 
-// Для /daily: ответил ли пользователь сегодня, верно ли и какая серия.
+// Сетка последних 7 дней (сегодня в конце): 🟩 верно, 🟥 неверно, ⬜ нет ответа.
+function dailyGrid(days, today) {
+  let grid = '';
+  for (let n = today - 6; n <= today; n += 1) {
+    const entry = days[dateKey(n)];
+    grid += isObject(entry) ? (entry.ok === 1 ? '🟩' : '🟥') : '⬜';
+  }
+  return grid;
+}
+
+// Для /daily и напоминания: ответил ли пользователь сегодня, верно ли, серия и недельная полоса.
 export function dailyStatus(state, now = Date.now()) {
   const days = state && state.daily && isObject(state.daily.days) ? state.daily.days : {};
-  const entry = days[mskDateKey(now)];
+  const key = mskDateKey(now);
+  const entry = days[key];
   const answered = isObject(entry);
   const info = dailyInfo(state, now);
-  return { answered, ok: answered && entry.ok === 1, solved: info.solved, streak: info.streak };
+  const today = dayNumber(key);
+  const grid = Number.isFinite(today) ? dailyGrid(days, today) : '⬜⬜⬜⬜⬜⬜⬜';
+  return { answered, ok: answered && entry.ok === 1, solved: info.solved, streak: info.streak, grid };
 }
 
 export async function getDailyStatus(uid, now = Date.now()) {
