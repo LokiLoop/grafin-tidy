@@ -1926,6 +1926,8 @@
   let play = null;
   let currentRoute = { name: 'home' };
   let listObs = null;
+  let casesFilter = 'all';
+  let casesQuery = '';
 
   function clearModalDOM() {
     clearTimeout(modalCloseTimer);
@@ -2681,6 +2683,91 @@
 
   /* ─────────────── Разметка: дела ─────────────── */
 
+  const CASES_FILTERS = [
+    { id: 'all', label: 'Все', test: () => true },
+    { id: 'work', label: 'В работе', test: (L) => !state.results[L.id] && !!(state.attempts[L.id] && state.attempts[L.id].placed.length) },
+    { id: 'kuzia', label: 'Ждут Кузю', test: (L) => !!state.results[L.id] && !isClosed(L.id) && !kuziaWon(L.id) },
+    { id: 'quiz', label: 'Ждут ответа', test: (L) => !!state.results[L.id] && !isClosed(L.id) && kuziaWon(L.id) },
+    { id: 'closed', label: 'Закрыты', test: (L) => isClosed(L.id) },
+    { id: 'stars3', label: 'На три звезды', test: (L) => isClosed(L.id) && !!(state.results[L.id] && state.results[L.id].stars >= 3) },
+  ];
+  const casesNorm = (v) => String(v == null ? '' : v).toLowerCase().replace(/ё/g, 'е');
+  const casesFilterDef = (id = casesFilter) => CASES_FILTERS.find((f) => f.id === id) || CASES_FILTERS[0];
+  function casesQueryTokens() {
+    const q = casesNorm(casesQuery).trim();
+    if (!q) return null;
+    const num = q.match(/^№\s*(\d+)$/);
+    if (num) return { id: Number(num[1]) };
+    return { tokens: q.split(/\s+/).filter(Boolean) };
+  }
+  function caseMatchesQuery(L, spec) {
+    if (!spec) return true;
+    if (spec.id != null) return L.id === spec.id;
+    const hay = casesNorm(`№ ${L.id} ${L.id} ${L.title} ${L.desc} ${L.tagline} ${L.categories.map((c) => c.name).join(' ')}`);
+    return spec.tokens.every((t) => hay.includes(t));
+  }
+  function casesPool() {
+    const f = casesFilterDef();
+    const tokens = casesQueryTokens();
+    return LEVELS.filter((L) => f.test(L) && caseMatchesQuery(L, tokens));
+  }
+  function casesChipsHTML() {
+    const tokens = casesQueryTokens();
+    return CASES_FILTERS.map((f) => {
+      const n = LEVELS.filter((L) => f.test(L) && caseMatchesQuery(L, tokens)).length;
+      const on = f.id === casesFilterDef().id;
+      return `<button class="cases-chip${on ? ' is-on' : ''}" type="button" data-action="cases-filter" data-filter="${f.id}" aria-pressed="${on}"><span>${f.label}</span><b>${n}</b></button>`;
+    }).join('');
+  }
+  function casesResultText(total) {
+    return total ? `Найдено дел: ${total} из ${LEVELS.length}` : 'Ничего не найдено';
+  }
+  function casesEmptyText() {
+    const q = casesQuery.trim();
+    const f = casesFilterDef();
+    if (q && f.id !== 'all') return `По запросу «${q}» в подборке «${f.label}» ничего не нашлось. Попробуйте изменить запрос или сбросить фильтр.`;
+    if (q) return `По запросу «${q}» ничего не нашлось. Попробуйте изменить запрос или номер дела.`;
+    return `В подборке «${f.label}» пока пусто. Загляните в другие разделы или покажите все дела.`;
+  }
+  function updateCasesTools(pool = casesPool()) {
+    const chips = document.getElementById('cases-chips');
+    if (chips) chips.innerHTML = casesChipsHTML();
+    const clear = $('.cases-search-clear');
+    if (clear) clear.hidden = !casesQuery;
+    const active = casesFilterDef().id !== 'all' || !!casesQuery.trim();
+    const result = document.getElementById('cases-result');
+    if (result) {
+      result.hidden = !active;
+      result.textContent = active ? casesResultText(pool.length) : '';
+    }
+    const empty = document.getElementById('cases-empty');
+    if (empty) {
+      empty.hidden = pool.length > 0;
+      const t = empty.querySelector('[data-cases-empty-text]');
+      if (t) t.textContent = casesEmptyText();
+    }
+  }
+  function refreshCasesList() {
+    const grid = $('[data-list="cases"]');
+    if (!grid) return;
+    const pool = casesPool();
+    const shown = Math.min(LIST_BATCH, pool.length);
+    grid.innerHTML = pool.slice(0, shown).map(dossierHTML).join('');
+    grid.dataset.shown = String(shown);
+    grid.hidden = !pool.length;
+    const more = document.getElementById('cases-more');
+    if (more) more.innerHTML = listMoreHTML('cases', shown, pool.length);
+    updateCasesTools(pool);
+    const main = document.getElementById('main');
+    if (main && main.scrollTop) main.scrollTop = 0;
+    setupLists();
+  }
+  function clearCasesSearch() {
+    casesQuery = '';
+    const input = document.getElementById('cases-search');
+    if (input) input.value = '';
+  }
+
   function dossierHTML(level) {
     const unlocked = isUnlocked(level);
     const res = state.results[level.id] || null;
@@ -2750,7 +2837,9 @@
   function casesHTML() {
     const closed = closedCount();
     const pct = Math.round((closed / LEVELS.length) * 100);
-    const shown = Math.min(LIST_BATCH, LEVELS.length);
+    const pool = casesPool();
+    const shown = Math.min(LIST_BATCH, pool.length);
+    const active = casesFilterDef().id !== 'all' || !!casesQuery.trim();
     return `<div class="page page-cases">
       ${ambientHTML('cases')}
       <div class="cases">
@@ -2770,8 +2859,23 @@
             </div>
           </div>
         </div>
-        <div class="cases-grid" data-list="cases" data-shown="${shown}">${LEVELS.slice(0, shown).map(dossierHTML).join('')}</div>
-        ${listMoreHTML('cases', shown)}
+        <div class="cases-tools">
+          <div class="cases-search">
+            <span class="cases-search-ico" aria-hidden="true">${UI.search}</span>
+            <input id="cases-search" class="cases-search-input" type="search" placeholder="Поиск: номер, название, описание" aria-label="Поиск по делам" autocomplete="off" spellcheck="false" maxlength="80" value="${escHtml(casesQuery)}">
+            <button class="cases-search-clear" type="button" data-action="cases-clear" aria-label="Очистить поиск"${casesQuery ? '' : ' hidden'}>${UI.close}</button>
+          </div>
+          <div class="cases-chips" id="cases-chips" role="group" aria-label="Фильтр по статусу дела">${casesChipsHTML()}</div>
+          <p class="cases-result" id="cases-result" role="status" aria-live="polite"${active ? '' : ' hidden'}>${active ? casesResultText(pool.length) : ''}</p>
+        </div>
+        <div class="cases-grid" data-list="cases" data-shown="${shown}"${pool.length ? '' : ' hidden'}>${pool.slice(0, shown).map(dossierHTML).join('')}</div>
+        <div class="cases-empty" id="cases-empty"${pool.length ? ' hidden' : ''}>
+          <span class="cases-empty-ico" aria-hidden="true">${UI.search}</span>
+          <h2>Ничего не нашлось</h2>
+          <p data-cases-empty-text>${escHtml(casesEmptyText())}</p>
+          <button class="btn btn-primary btn-sm" type="button" data-action="cases-reset">Сбросить поиск и фильтр</button>
+        </div>
+        <div id="cases-more">${listMoreHTML('cases', shown, pool.length)}</div>
       </div>
       ${footerHTML(false)}
     </div>`;
@@ -2897,10 +3001,10 @@
     </article>`;
   }
 
-  function listMoreHTML(kind, shown) {
-    if (shown >= LEVELS.length) return '';
+  function listMoreHTML(kind, shown, total = LEVELS.length) {
+    if (shown >= total) return '';
     return `<div class="list-more" data-more="${kind}">
-      <span aria-live="polite">Показано ${shown} из ${LEVELS.length}</span>
+      <span aria-live="polite">Показано ${shown} из ${total}</span>
       <button class="btn btn-ghost btn-sm" type="button" data-action="more" data-list="${kind}">Показать ещё</button>
     </div>`;
   }
@@ -4629,10 +4733,16 @@
     }
   }
 
+  function listPool(kind) {
+    if (kind === 'cases') return casesPool();
+    if (kind === 'cards') return LEVELS.filter((L) => roomDone(L.id));
+    return LEVELS;
+  }
+
   function loadMoreList(kind) {
     const list = kind ? document.querySelector(`[data-list="${kind}"]`) : null;
     if (!list || !LEVELS.length) return false;
-    const pool = kind === 'cards' ? LEVELS.filter((L) => roomDone(L.id)) : LEVELS;
+    const pool = listPool(kind);
     const start = Number(list.dataset.shown) || 0;
     if (start >= pool.length) return false;
     const end = Math.min(pool.length, start + LIST_BATCH);
@@ -4652,7 +4762,7 @@
         if (listObs) { try { listObs.unobserve(more); } catch (err) { /* ignore */ } }
       }
     }
-    return end < LEVELS.length;
+    return end < pool.length;
   }
 
   function setupLists() {
@@ -6776,6 +6886,26 @@
       case 'kuzia-locked': sfx.error(); toast('Сначала наведите порядок в комнате — тогда откроется «Три в ряд» за Кузю.', ''); break;
       case 'hint': useHint(); break;
       case 'more': loadMoreList(actEl.dataset.list); break;
+      case 'cases-filter':
+        casesFilter = casesFilterDef(actEl.dataset.filter).id;
+        sfx.click();
+        tgHaptic('selection');
+        refreshCasesList();
+        { const chip = $('.cases-chip.is-on'); if (chip) chip.focus({ preventScroll: true }); }
+        break;
+      case 'cases-clear':
+        clearCasesSearch();
+        sfx.click();
+        refreshCasesList();
+        { const input = document.getElementById('cases-search'); if (input) input.focus(); }
+        break;
+      case 'cases-reset':
+        casesFilter = 'all';
+        clearCasesSearch();
+        sfx.click();
+        refreshCasesList();
+        { const input = document.getElementById('cases-search'); if (input) input.focus(); }
+        break;
       case 'sniff': useSniff(); break;
       case 'kz-tile': kzTap(Number(actEl.dataset.idx)); break;
       case 'kz-nose': kzNose(); break;
@@ -6830,7 +6960,21 @@
     if (itemEl && e.detail === 0) toggleSelection(itemEl.dataset.id);
   }
 
+  function onInput(e) {
+    const t = e.target;
+    if (!t || t.id !== 'cases-search') return;
+    casesQuery = t.value.slice(0, 80);
+    if (t.value !== casesQuery) t.value = casesQuery;
+    refreshCasesList();
+  }
+
   function onKeyDown(e) {
+    if (e.key === 'Escape' && e.target && e.target.id === 'cases-search' && casesQuery) {
+      e.preventDefault();
+      clearCasesSearch();
+      refreshCasesList();
+      return;
+    }
     if (currentRoute.name === 'book' && !modal && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
       const t = e.target && e.target.closest ? e.target.closest('input,textarea,select') : null;
       if (!t && bookView) {
@@ -7138,6 +7282,7 @@
   /* ─────────────── Слушатели и запуск ─────────────── */
 
   document.addEventListener('click', onClick);
+  document.addEventListener('input', onInput);
   document.addEventListener('pointerdown', onPointerDown);
   document.addEventListener('pointerdown', onBookPointerDown);
   window.addEventListener('pointermove', onPointerMove, { passive: false });
