@@ -1,6 +1,6 @@
 import { api } from 'sdk';
 import { displayName, getLeaderboard } from '../lib/players.js';
-import { getDossier } from '../lib/dossier.js';
+import { getDossier, getQuests } from '../lib/dossier.js';
 
 // Адрес Mini App на Telegram Serverless подставляется после первого push.
 const APP_URL = 'https://app9071012779.tgcloud.ai/';
@@ -20,9 +20,10 @@ const TEXT_HELP = [
   '• После уборки комнаты сыграйте за Кузю в «Три в ряд», а затем ответьте на вопрос по книге — верный ответ закроет дело и откроет следующее.',
   '• Сложность игры («Уютная», «Сыщик», «Туман») меняется в настройках — шестерёнка в шапке игры.',
   '• /daily — «След дня»: короткая загадка на внимание и логику, одна попытка, разбор и серия верных ответов. Она же ждёт в дневнике во вкладке «След дня».',
+  '• /quests — «Поручения Кузи»: каждое утро три новых задания из четырёх, печати и прогресс до наград. Забрать печати можно в «Досье сыщика».',
   '• Прогресс привязан к вашему Telegram ID, хранится в облаке Telegram и в защищённом serverless-хранилище.',
   '• /rating — живой рейтинг сыщиков: дела, звёзды и находки; /week — рейтинг за неделю. Таблица также есть в дневнике.',
-  '• /dossier — личное досье сыщика: звание, дела, звёзды, находки Кузи, серия «Следа дня», награды и место в рейтинге. Оно же — вкладка «Досье сыщика» в дневнике.',
+  '• /dossier — личное досье сыщика: звание, дела, звёзды, находки Кузи, серия «Следа дня», печати «Поручений Кузи», награды и место в рейтинге. Оно же — вкладка «Досье сыщика» в дневнике.',
 ].join('\n');
 
 const TEXT_DAILY = [
@@ -49,6 +50,11 @@ const DOSSIER_KEYBOARD = {
     { text: 'Рейтинг', web_app: { url: APP_URL + '#archive/rating' } },
   ]],
 };
+const QUESTS_KEYBOARD = {
+  inline_keyboard: [[
+    { text: 'Открыть поручения', web_app: { url: APP_URL + '#archive/dossier' } },
+  ]],
+};
 
 const TEXT_DOSSIER_EMPTY = [
   'Досье сыщика — «Граф Аверин · Уютные дела»',
@@ -59,6 +65,35 @@ const TEXT_DOSSIER_EMPTY = [
 ].join('\n');
 
 const TEXT_DOSSIER_ERROR = 'Досье временно недоступно. Попробуйте чуть позже или откройте игру.';
+const TEXT_QUESTS_ERROR = 'Поручения Кузи временно недоступны. Попробуйте чуть позже или откройте игру.';
+
+function questsText(info, name) {
+  const lines = [
+    `📜 Поручения Кузи · ${name}`,
+    '',
+    'Каждый день по Москве Кузя даёт три поручения из четырёх. Выполните их в игре и заберите печати.',
+    '',
+  ];
+  info.items.forEach((q) => {
+    if (q.claimed) lines.push(`✅ ${q.title} — получено`);
+    else if (q.ready) lines.push(`🎁 ${q.title} — выполнено, заберите печать в игре`);
+    else lines.push(`◻️ ${q.title} — ${q.count} / ${q.target}`);
+    lines.push(`   ${q.text}`);
+  });
+  lines.push('', `🔖 Печатей Кузи: ${info.claimed} · сегодня получено ${info.claimedToday} из ${info.items.length}`);
+  const next = info.claimed < 10
+    ? { title: 'Кузин помощник', left: 10 - info.claimed }
+    : info.claimed < 30 ? { title: 'Правая лапа Кузи', left: 30 - info.claimed } : null;
+  lines.push(next
+    ? `🏆 До награды «${next.title}» осталось ${next.left} ${plural(next.left, 'поручение', 'поручения', 'поручений')}.`
+    : '🏆 Все награды за поручения получены.');
+  const mins = Math.max(0, Math.floor(info.msLeft / 60000));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  lines.push(`🕛 До новых поручений: ${h} ${plural(h, 'час', 'часа', 'часов')} ${m} ${plural(m, 'минута', 'минуты', 'минут')} (смена в полночь по Москве).`);
+  lines.push('', 'Забрать выполненные поручения можно в «Досье сыщика» — кнопка ниже.');
+  return lines.join('\n');
+}
 
 function rankProgressBar(pct) {
   const full = Math.max(0, Math.min(10, Math.round(pct / 10)));
@@ -147,12 +182,31 @@ function ratingText(data) {
 export default async function (message) {
   const chatId = message.chat.id;
   const text = (message.text || '').trim();
+  const start = /^\/start(?:\s+(\S+))?/.exec(text);
+  const startPayload = start && start[1] ? start[1].toLowerCase() : '';
   if (/^\/daily(@\w+)?(\s|$)/.test(text)) {
     await api.sendMessage({ chat_id: chatId, text: TEXT_DAILY, reply_markup: DAILY_KEYBOARD, disable_web_page_preview: true });
     return;
   }
-  const start = /^\/start(?:\s+(\S+))?/.exec(text);
-  const startPayload = start && start[1] ? start[1].toLowerCase() : '';
+  if (/^\/quests(@\w+)?(\s|$)/.test(text) || startPayload === 'quests') {
+    const from = message.from || {};
+    const uid = from.id != null ? String(from.id) : '';
+    let info;
+    try {
+      info = await getQuests(uid);
+    } catch (err) {
+      console.error(err);
+      await api.sendMessage({ chat_id: chatId, text: TEXT_QUESTS_ERROR, reply_markup: KEYBOARD, disable_web_page_preview: true });
+      return;
+    }
+    await api.sendMessage({
+      chat_id: chatId,
+      text: questsText(info, displayName(from)),
+      reply_markup: QUESTS_KEYBOARD,
+      disable_web_page_preview: true,
+    });
+    return;
+  }
   if (/^\/dossier(@\w+)?(\s|$)/.test(text) || startPayload === 'dossier') {
     const from = message.from || {};
     const uid = from.id != null ? String(from.id) : '';

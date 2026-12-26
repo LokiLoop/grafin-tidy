@@ -1331,6 +1331,19 @@
     return { key, active: pool.filter((q, i) => i !== skip) };
   }
 
+  function msUntilQuestReset(now = Date.now()) {
+    const mod = (((now + MSK_OFFSET) % DAY_MS) + DAY_MS) % DAY_MS;
+    return DAY_MS - mod;
+  }
+
+  function questResetTime(now = Date.now()) {
+    const sec = Math.max(0, Math.ceil(msUntilQuestReset(now) / 1000));
+    const h = String(Math.floor(sec / 3600)).padStart(2, '0');
+    const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+    const s = String(sec % 60).padStart(2, '0');
+    return `${h}:${m}:${s}`;
+  }
+
   function questDay(key) {
     if (!state.quests || typeof state.quests !== 'object') state.quests = { days: {}, claimed: 0 };
     if (!state.quests.days || typeof state.quests.days !== 'object') state.quests.days = {};
@@ -4060,6 +4073,7 @@
 
   function questsInnerHTML() {
     const today = questsToday();
+    questsClockKey = today.key;
     const total = questsClaimed();
     const rows = today.active.map((q) => {
       const have = Math.min(q.target, questCount(today.key, q.id));
@@ -4085,6 +4099,7 @@
         <div class="quests-head-main">
           <h4>Поручения Кузи</h4>
           <p class="quests-sub">Три дела на сегодня — они одинаковы для всех сыщиков и сменяются в полночь по Москве. Выполните поручение и заберите печать Кузи.</p>
+          <span class="quests-reset" title="Новые поручения появятся в полночь по Москве">${iconSvg('clock')}<span>Новые через</span><b data-quests-reset-time>${questResetTime()}</b></span>
         </div>
         <div class="quests-stamps" aria-live="polite">
           <span class="quests-stamp-ico" aria-hidden="true">${iconSvg('stamp')}</span>
@@ -4106,6 +4121,24 @@
       || root.querySelector(`.quest-row[data-quest="${focusId}"]`)
       || root.querySelector('.quest-row');
     if (target) { try { target.focus({ preventScroll: true }); } catch (err) { /* ignore */ } }
+  }
+
+  let questsClockKey = '';
+  let questsClockTimer = 0;
+
+  function questsClockTick() {
+    const el = document.querySelector('[data-quests-reset-time]');
+    if (!el) return;
+    const now = Date.now();
+    const key = questsToday(now).key;
+    if (questsClockKey && questsClockKey !== key) {
+      repaintQuests();
+      toast('Новые поручения Кузи!', 'good');
+      return;
+    }
+    questsClockKey = key;
+    const left = questResetTime(now);
+    if (el.textContent !== left) el.textContent = left;
   }
 
   function claimQuest(id) {
@@ -7137,6 +7170,7 @@
     } else {
       ensureMusic();
       if (play && play.mode === 'active') updateSniffUI();
+      questsClockTick();
       syncTgChrome();
       // Вернулись в игру на открытом рейтинге — тихо обновляем таблицу, без скелетона.
       if (currentRoute.name === 'archive' && currentRoute.tab === 'rating' && isTg() && tgServerless()) {
@@ -7169,6 +7203,9 @@
     render();
     updateFsButtons();
     syncTgChrome();
+    if (!questsClockTimer) {
+      questsClockTimer = setInterval(() => { if (!document.hidden) questsClockTick(); }, 1000);
+    }
   }
 
   // В Telegram сначала подтягиваем облако и serverless-копию, затем рисуем экран.

@@ -29,6 +29,14 @@ export const DOSSIER_TROPHY_IDS = [
   'kuzia-10', 'ny-10', 'ny-30', 'daily-1', 'daily-7', 'quests-10', 'quests-30',
 ];
 
+// Пул «Поручений Кузи» из QUEST_POOL в game.js.
+export const DOSSIER_QUEST_POOL = [
+  { id: 'case', title: 'Закрыть дело', text: 'Верно ответить на вопрос по книге и закрыть любое дело' },
+  { id: 'three', title: 'Три звезды', text: 'Убрать комнату любого дела на три звезды' },
+  { id: 'tri', title: 'Партия Кузи', text: 'Выиграть партию в «Три в ряд» за Кузю' },
+  { id: 'secret', title: 'Тайник Кузи', text: 'Найти тайник Кузи в комнате любого дела' },
+];
+
 function isObject(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
@@ -96,6 +104,36 @@ export function dailyInfo(state, now = Date.now()) {
   return { solved, streak };
 }
 
+// Сегодняшние поручения Кузи: 3 из 4 по дню МСК, прогресс из state.quests.days[<дата>].
+export function questsInfo(state, now = Date.now()) {
+  const key = mskDateKey(now);
+  const num = dayNumber(key);
+  const pool = DOSSIER_QUEST_POOL;
+  const skip = Number.isFinite(num) ? ((num % pool.length) + pool.length) % pool.length : -1;
+  const active = pool.filter((_, i) => i !== skip);
+  const qstate = state && isObject(state.quests) ? state.quests : {};
+  const claimedRaw = Number(qstate.claimed);
+  const claimed = Number.isFinite(claimedRaw) ? Math.max(0, Math.min(100000, Math.floor(claimedRaw))) : 0;
+  const days = isObject(qstate.days) ? qstate.days : {};
+  const day = isObject(days[key]) ? days[key] : {};
+  const counts = isObject(day.c) ? day.c : {};
+  const taken = isObject(day.claimed) ? day.claimed : {};
+  const items = active.map((q) => {
+    const count = Math.min(1, Math.max(0, Math.floor(Number(counts[q.id]) || 0)));
+    const got = !!taken[q.id];
+    return { id: q.id, title: q.title, text: q.text, target: 1, count, claimed: got, ready: !got && count >= 1 };
+  });
+  const resetAt = (Math.floor((now + MSK_OFFSET) / DAY_MS) + 1) * DAY_MS - MSK_OFFSET;
+  return {
+    key,
+    items,
+    claimed,
+    claimedToday: items.filter((q) => q.claimed).length,
+    resetAt,
+    msLeft: Math.max(0, resetAt - now),
+  };
+}
+
 export function dossierSummary(state, now = Date.now()) {
   const results = state && isObject(state.results) ? state.results : {};
   let closed = 0;
@@ -142,4 +180,13 @@ export async function getDossier(uid, now = Date.now()) {
   const row = await kv.get(PROGRESS_PREFIX + id);
   const state = row && isObject(row.state) ? row.state : null;
   return state ? dossierSummary(state, now) : null;
+}
+
+// Для /quests: даже без сохранённого прогресса возвращает сегодняшние поручения с нулями.
+export async function getQuests(uid, now = Date.now()) {
+  const id = uid == null ? '' : String(uid);
+  if (!id) return null;
+  const row = await kv.get(PROGRESS_PREFIX + id);
+  const state = row && isObject(row.state) ? row.state : null;
+  return questsInfo(state, now);
 }
