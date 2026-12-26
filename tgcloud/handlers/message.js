@@ -2,6 +2,7 @@ import { api } from 'sdk';
 import { displayName, getLeaderboard } from '../lib/players.js';
 import { getDossier, getQuests } from '../lib/dossier.js';
 import { CASES_TOTAL, searchCases, getCases, getCase } from '../lib/cases.js';
+import { getReminder, enableReminder, disableReminder } from '../lib/reminders.js';
 
 // Адрес Mini App на Telegram Serverless подставляется после первого push.
 const APP_URL = 'https://app9071012779.tgcloud.ai/';
@@ -26,7 +27,51 @@ const TEXT_HELP = [
   '• /rating — живой рейтинг сыщиков: дела, звёзды и находки; /week — рейтинг за неделю. Таблица также есть в дневнике.',
   '• /dossier — личное досье сыщика: звание, дела, звёзды, находки Кузи, серия «Следа дня», печати «Поручений Кузи», награды и место в рейтинге. Оно же — вкладка «Досье сыщика» в дневнике.',
   '• /cases — папка дел: сколько закрыто, что ждёт Кузю и какое дело следующее. /case 42 или /case мастерская — карточка дела и поиск по названию, теме и категориям.',
+  '• /remind on и /remind off — включить или выключить утреннее напоминание о «Следе дня» в 9:00 по Москве. Без слов — показать, включены ли напоминания.',
 ].join('\n');
+
+const TEXT_REMIND_ON = [
+  '🔔 Напоминания о «Следе дня» включены',
+  '',
+  'Каждое утро в 9:00 по Москве бот пришлёт короткое напоминание, когда в игре появится новая загадка.',
+  '',
+  'Выключить в любой момент: /remind off',
+].join('\n');
+const TEXT_REMIND_ON_AGAIN = [
+  '🔔 Напоминания о «Следе дня» уже включены',
+  '',
+  'Каждое утро в 9:00 по Москве бот присылает короткое напоминание о новой загадке.',
+  'Выключить: /remind off',
+].join('\n');
+const TEXT_REMIND_OFF = [
+  '🔕 Напоминания о «Следе дня» выключены',
+  '',
+  'Больше не будем будить по утрам. Вернуть напоминания можно командой /remind on.',
+].join('\n');
+const TEXT_REMIND_OFF_AGAIN = [
+  '🔕 Напоминания о «Следе дня» уже выключены',
+  '',
+  'Включить: /remind on — и каждое утро в 9:00 по Москве бот напомнит о новой загадке.',
+].join('\n');
+const TEXT_REMIND_STATUS_ON = [
+  '🔔 Напоминания о «Следе дня»',
+  '',
+  'Включены: каждое утро в 9:00 по Москве бот присылает короткое напоминание о новой загадке.',
+  'Выключить: /remind off',
+].join('\n');
+const TEXT_REMIND_STATUS_OFF = [
+  '🔕 Напоминания о «Следе дня»',
+  '',
+  'Сейчас выключены. Включить: /remind on — и каждое утро в 9:00 по Москве бот напомнит о новой загадке.',
+].join('\n');
+const TEXT_REMIND_USAGE = [
+  '🔔 Напоминание о «Следе дня»',
+  '',
+  '• /remind — показать, включены ли напоминания',
+  '• /remind on — включить утреннее напоминание в 9:00 по Москве',
+  '• /remind off — выключить напоминания',
+].join('\n');
+const TEXT_REMIND_ERROR = 'Напоминания временно недоступны. Попробуйте чуть позже или откройте игру.';
 
 const TEXT_DAILY = [
   'След дня — «Граф Аверин · Уютные дела»',
@@ -309,6 +354,55 @@ export default async function (message) {
   const text = (message.text || '').trim();
   const start = /^\/start(?:\s+(\S+))?/.exec(text);
   const startPayload = start && start[1] ? start[1].toLowerCase() : '';
+  const remindCmd = /^\/remind(@\w+)?(?:\s+([\s\S]*))?$/.exec(text);
+  if (remindCmd || startPayload === 'remind' || startPayload === 'remind_off') {
+    const rawArg = startPayload === 'remind' ? 'on' : startPayload === 'remind_off' ? 'off' : (remindCmd[2] || '').trim().toLowerCase();
+    const arg = rawArg === 'вкл' || rawArg === 'включить' || rawArg === 'да' ? 'on'
+      : rawArg === 'выкл' || rawArg === 'выключить' || rawArg === 'отключить' || rawArg === 'нет' ? 'off' : rawArg;
+    if (arg && arg !== 'on' && arg !== 'off') {
+      await api.sendMessage({ chat_id: chatId, text: TEXT_REMIND_USAGE, reply_markup: DAILY_KEYBOARD, disable_web_page_preview: true });
+      return;
+    }
+    const from = message.from || {};
+    const uid = from.id != null ? String(from.id) : '';
+    if (!uid) {
+      await api.sendMessage({ chat_id: chatId, text: TEXT_REMIND_ERROR, reply_markup: KEYBOARD, disable_web_page_preview: true });
+      return;
+    }
+    try {
+      if (arg === 'on') {
+        const res = await enableReminder(uid, chatId);
+        await api.sendMessage({
+          chat_id: chatId,
+          text: !res ? TEXT_REMIND_ERROR : res.created ? TEXT_REMIND_ON : TEXT_REMIND_ON_AGAIN,
+          reply_markup: res ? DAILY_KEYBOARD : KEYBOARD,
+          disable_web_page_preview: true,
+        });
+        return;
+      }
+      if (arg === 'off') {
+        const removed = await disableReminder(uid);
+        await api.sendMessage({
+          chat_id: chatId,
+          text: removed ? TEXT_REMIND_OFF : TEXT_REMIND_OFF_AGAIN,
+          reply_markup: DAILY_KEYBOARD,
+          disable_web_page_preview: true,
+        });
+        return;
+      }
+      const current = await getReminder(uid);
+      await api.sendMessage({
+        chat_id: chatId,
+        text: current ? TEXT_REMIND_STATUS_ON : TEXT_REMIND_STATUS_OFF,
+        reply_markup: DAILY_KEYBOARD,
+        disable_web_page_preview: true,
+      });
+    } catch (err) {
+      console.error(err);
+      await api.sendMessage({ chat_id: chatId, text: TEXT_REMIND_ERROR, reply_markup: KEYBOARD, disable_web_page_preview: true });
+    }
+    return;
+  }
   if (/^\/daily(@\w+)?(\s|$)/.test(text)) {
     await api.sendMessage({ chat_id: chatId, text: TEXT_DAILY, reply_markup: DAILY_KEYBOARD, disable_web_page_preview: true });
     return;

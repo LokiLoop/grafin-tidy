@@ -3804,7 +3804,10 @@
         </div>
         <div class="daily-note">
           <span class="daily-note-ico" aria-hidden="true">${iconSvg('candle')}</span>
-          <p><b>Как это работает.</b> Каждый день по московскому времени появляется одна новая загадка. Верные ответы подряд копят серию, а в наградах сыщика ждут «Первый след» и «Неделя наблюдений».</p>
+          <div class="daily-note-body">
+            <p><b>Как это работает.</b> Каждый день по московскому времени появляется одна новая загадка. Верные ответы подряд копят серию, а в наградах сыщика ждут «Первый след» и «Неделя наблюдений».</p>
+            <a class="daily-remind-link" href="https://t.me/Averin_Game_bot?start=remind" target="_blank" rel="noopener">${UI.bot || ''}<span>Напоминать в боте</span></a>
+          </div>
         </div>
       </aside>
     </div>`;

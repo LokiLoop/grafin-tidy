@@ -10,5 +10,8 @@
       { "path": "/assets/*", "set": { "Cache-Control": "public, max-age=604800" } },
       { "path": "/fonts/*", "set": { "Cache-Control": "public, max-age=2592000" } }
     ]
+  },
+  "schedules": {
+    "daily-reminder": { "task": "dailyReminder", "cron": "0 6 * * *" }
   }
 }
