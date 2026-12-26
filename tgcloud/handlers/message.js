@@ -1,6 +1,7 @@
 import { api } from 'sdk';
 import { displayName, getLeaderboard } from '../lib/players.js';
 import { getDossier, getQuests } from '../lib/dossier.js';
+import { CASES_TOTAL, searchCases, getCases, getCase } from '../lib/cases.js';
 
 // Адрес Mini App на Telegram Serverless подставляется после первого push.
 const APP_URL = 'https://app9071012779.tgcloud.ai/';
@@ -24,6 +25,7 @@ const TEXT_HELP = [
   '• Прогресс привязан к вашему Telegram ID, хранится в облаке Telegram и в защищённом serverless-хранилище.',
   '• /rating — живой рейтинг сыщиков: дела, звёзды и находки; /week — рейтинг за неделю. Таблица также есть в дневнике.',
   '• /dossier — личное досье сыщика: звание, дела, звёзды, находки Кузи, серия «Следа дня», печати «Поручений Кузи», награды и место в рейтинге. Оно же — вкладка «Досье сыщика» в дневнике.',
+  '• /cases — папка дел: сколько закрыто, что ждёт Кузю и какое дело следующее. /case 42 или /case мастерская — карточка дела и поиск по названию, теме и категориям.',
 ].join('\n');
 
 const TEXT_DAILY = [
@@ -55,6 +57,9 @@ const QUESTS_KEYBOARD = {
     { text: 'Открыть поручения', web_app: { url: APP_URL + '#archive/dossier' } },
   ]],
 };
+const ALL_CASES_KEYBOARD = {
+  inline_keyboard: [[{ text: 'Все дела', web_app: { url: APP_URL + '#cases' } }]],
+};
 
 const TEXT_DOSSIER_EMPTY = [
   'Досье сыщика — «Граф Аверин · Уютные дела»',
@@ -66,6 +71,126 @@ const TEXT_DOSSIER_EMPTY = [
 
 const TEXT_DOSSIER_ERROR = 'Досье временно недоступно. Попробуйте чуть позже или откройте игру.';
 const TEXT_QUESTS_ERROR = 'Поручения Кузи временно недоступны. Попробуйте чуть позже или откройте игру.';
+const TEXT_CASES_ERROR = 'Дела временно недоступны. Попробуйте чуть позже или откройте игру.';
+const TEXT_CASE_USAGE = [
+  '🗂 Карточка дела — «Граф Аверин · Уютные дела»',
+  '',
+  '• /case 42 — карточка дела № 42',
+  '• /case № 42 — то же самое',
+  '• /case мастерская — поиск по названию, теме, описанию и категориям (можно несколько слов)',
+  '• /cases — сводка по папке: сколько закрыто, что ждёт Кузю и какое дело следующее',
+  '',
+  'В карточке — часть романа, тема, описание, статус, тайник Кузи и победы в «Три в ряд».',
+].join('\n');
+
+function caseOpenUrl(info) {
+  if (info.status === 'locked') return APP_URL + '#cases';
+  if (info.status === 'kuzia') return APP_URL + '#kuzia/' + info.id;
+  return APP_URL + '#play/' + info.id;
+}
+
+function casesKeyboard(info) {
+  const row = [];
+  if (info.current) {
+    row.push({ text: `Дело № ${info.current.id}`, web_app: { url: caseOpenUrl(info.current) } });
+  }
+  row.push({ text: 'Все дела', web_app: { url: APP_URL + '#cases' } });
+  return { inline_keyboard: [row] };
+}
+
+function caseKeyboard(info) {
+  const rows = [[{ text: `Открыть дело № ${info.id}`, web_app: { url: caseOpenUrl(info) } }]];
+  if (info.status === 'locked') rows.push([{ text: 'Открыть дела', web_app: { url: APP_URL + '#cases' } }]);
+  return { inline_keyboard: rows };
+}
+
+function caseStatusLine(info) {
+  switch (info.status) {
+    case 'closed':
+      return `✅ Дело закрыто · ⭐ ${info.stars} из 3`;
+    case 'quiz':
+      return '📖 Комната убрана, Кузя победил — остался вопрос по книге.';
+    case 'kuzia':
+      return '🐟 Комната убрана — ждёт победы Кузи в «Три в ряд».';
+    case 'work':
+      return `🧹 В работе — разложено ${info.placed} ${plural(info.placed, 'предмет', 'предмета', 'предметов')}.`;
+    case 'new':
+      return '🆕 Новое дело — комната ещё не убрана.';
+    default:
+      return `🔒 Под замком — сначала закройте дело № ${info.id - 1}.`;
+  }
+}
+
+function caseShortStatus(info) {
+  switch (info.status) {
+    case 'closed':
+      return 'закрыто';
+    case 'quiz':
+      return 'остался вопрос по книге';
+    case 'kuzia':
+      return 'ждёт победы Кузи';
+    case 'work':
+      return `в работе, разложено ${info.placed} ${plural(info.placed, 'предмет', 'предмета', 'предметов')}`;
+    case 'new':
+      return 'новое, комната ещё не убрана';
+    default:
+      return 'под замком';
+  }
+}
+
+function casesText(info, name) {
+  const lines = [
+    `📁 Дела сыщика · ${name}`,
+    '',
+    `📊 Закрыто: ${info.closed} из ${info.total} · ⭐ ${info.stars} из ${info.starsMax}`,
+    `✨ На три звезды: ${info.stars3} ${plural(info.stars3, 'дело', 'дела', 'дел')}`,
+    `🔎 Тайники Кузи: ${info.secrets} из ${info.total}`,
+    `🐟 Победы в «Три в ряд»: ${info.kuziaWins} из ${info.total}`,
+    '',
+  ];
+  if (info.current) {
+    lines.push(`📌 Сейчас: Дело № ${info.current.id} «${info.current.title}» — ${caseShortStatus(info.current)}.`);
+  } else {
+    lines.push(`🏆 Все ${info.total} дел закрыты!`);
+  }
+  if (info.recent.length) {
+    lines.push('', 'Последние закрытые:');
+    info.recent.forEach((c) => {
+      lines.push(`✅ № ${c.id} «${c.title}» · ${'⭐'.repeat(c.stars)}`);
+    });
+  }
+  lines.push('', 'Открыть папку дел в игре — кнопка ниже, а карточку любого дела ищет /case <номер или название>.');
+  return lines.join('\n');
+}
+
+function caseCardText(info) {
+  const lines = [
+    `🗂 Дело № ${info.id} · «${info.title}»`,
+    `📚 ${info.part}`,
+    `🎭 Тема: ${info.theme}`,
+    '',
+    info.desc,
+    '',
+    caseStatusLine(info),
+    `🔎 Тайник Кузи: ${info.secret ? 'найден' : 'не найден'}`,
+    info.kuziaWins > 0
+      ? `🎲 «Три в ряд»: побед ${info.kuziaWins} · рекорд ${info.kuziaBest}`
+      : '🎲 «Три в ряд»: ещё не выиграна',
+    '',
+    'Открыть дело в игре — кнопка ниже.',
+  ];
+  return lines.join('\n');
+}
+
+function caseListText(matches, query) {
+  const lines = [`🔎 По запросу «${query}» найдено дел: ${matches.length}`, ''];
+  matches.slice(0, 5).forEach((c) => {
+    lines.push(`№ ${c.id} «${c.title}» — ${c.theme}`);
+  });
+  if (matches.length > 5) lines.push('', `…и ещё ${matches.length - 5}. Уточните запрос или откройте папку дел.`);
+  lines.push('', 'Карточку дела открывает /case <номер>, вся папка — кнопка ниже.');
+  return lines.join('\n');
+}
 
 function questsText(info, name) {
   const lines = [
@@ -230,6 +355,88 @@ export default async function (message) {
       chat_id: chatId,
       text: dossierText(info, displayName(from), all, week),
       reply_markup: DOSSIER_KEYBOARD,
+      disable_web_page_preview: true,
+    });
+    return;
+  }
+  if (/^\/cases(@\w+)?(?:\s|$)/.test(text)) {
+    const from = message.from || {};
+    const uid = from.id != null ? String(from.id) : '';
+    let info;
+    try {
+      info = await getCases(uid);
+    } catch (err) {
+      console.error(err);
+      await api.sendMessage({ chat_id: chatId, text: TEXT_CASES_ERROR, reply_markup: KEYBOARD, disable_web_page_preview: true });
+      return;
+    }
+    await api.sendMessage({
+      chat_id: chatId,
+      text: casesText(info, displayName(from)),
+      reply_markup: casesKeyboard(info),
+      disable_web_page_preview: true,
+    });
+    return;
+  }
+  const caseCmd = /^\/case(@\w+)?(?:\s+([\s\S]*))?$/.exec(text);
+  if (caseCmd) {
+    const arg = (caseCmd[2] || '').trim();
+    if (!arg) {
+      await api.sendMessage({ chat_id: chatId, text: TEXT_CASE_USAGE, reply_markup: KEYBOARD, disable_web_page_preview: true });
+      return;
+    }
+    const from = message.from || {};
+    const uid = from.id != null ? String(from.id) : '';
+    const numMatch = /^(?:№\s*)?(\d+)$/.exec(arg);
+    if (numMatch) {
+      const num = Number(numMatch[1]);
+      let info;
+      try {
+        info = await getCase(uid, num);
+      } catch (err) {
+        console.error(err);
+        await api.sendMessage({ chat_id: chatId, text: TEXT_CASES_ERROR, reply_markup: KEYBOARD, disable_web_page_preview: true });
+        return;
+      }
+      if (!info) {
+        const numText = arg.replace(/^№\s*/, '');
+        await api.sendMessage({
+          chat_id: chatId,
+          text: `Дело № ${numText} не найдено. В папке ${CASES_TOTAL} дел — укажите номер от 1 до ${CASES_TOTAL} или название, например /case 42 или /case мастерская.`,
+          reply_markup: KEYBOARD,
+          disable_web_page_preview: true,
+        });
+        return;
+      }
+      await api.sendMessage({ chat_id: chatId, text: caseCardText(info), reply_markup: caseKeyboard(info), disable_web_page_preview: true });
+      return;
+    }
+    const matches = searchCases(arg);
+    if (!matches.length) {
+      await api.sendMessage({
+        chat_id: chatId,
+        text: `🔎 По запросу «${arg}» ничего не нашлось. Проверьте номер или название — или откройте папку дел командой /cases.`,
+        reply_markup: KEYBOARD,
+        disable_web_page_preview: true,
+      });
+      return;
+    }
+    if (matches.length === 1) {
+      let info;
+      try {
+        info = await getCase(uid, matches[0].id);
+      } catch (err) {
+        console.error(err);
+        await api.sendMessage({ chat_id: chatId, text: TEXT_CASES_ERROR, reply_markup: KEYBOARD, disable_web_page_preview: true });
+        return;
+      }
+      await api.sendMessage({ chat_id: chatId, text: caseCardText(info), reply_markup: caseKeyboard(info), disable_web_page_preview: true });
+      return;
+    }
+    await api.sendMessage({
+      chat_id: chatId,
+      text: caseListText(matches, arg),
+      reply_markup: ALL_CASES_KEYBOARD,
       disable_web_page_preview: true,
     });
     return;
