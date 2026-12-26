@@ -691,7 +691,7 @@
     return { attempts: {}, results: {}, secrets: {}, sniff: {}, kuzia: {}, memory: {} };
   }
   function freshState() {
-    return { sound: true, vibration: true, results: {}, secrets: {}, bonuses: {}, trophies: {}, daily: { days: {} }, sniff: {}, kuzia: {}, newyear: {}, ny: freshNyBag(), difficulty: 'normal', attempts: {}, ts: 0, uid: '' };
+    return { sound: true, vibration: true, results: {}, secrets: {}, bonuses: {}, trophies: {}, daily: { days: {} }, quests: { days: {}, claimed: 0 }, sniff: {}, kuzia: {}, newyear: {}, ny: freshNyBag(), difficulty: 'normal', attempts: {}, ts: 0, uid: '' };
   }
   function freshAttempt() {
     return { placed: [], assign: {}, errors: 0, hints: 0, kuzia: 0 };
@@ -741,6 +741,17 @@
     return base;
   }
 
+  /* ─────────────── Поручения Кузи: три ежедневных задания ─────────────── */
+
+  const QUEST_DAYS_KEEP = 14;
+  const QUEST_POOL = [
+    { id: 'case', icon: 'magnifier', title: 'Закрыть дело', text: 'Верно ответить на вопрос по книге и закрыть любое дело', target: 1 },
+    { id: 'three', icon: 'orb', title: 'Три звезды', text: 'Убрать комнату любого дела на три звезды', target: 1 },
+    { id: 'tri', icon: 'fish', title: 'Партия Кузи', text: 'Выиграть партию в «Три в ряд» за Кузю', target: 1 },
+    { id: 'secret', icon: 'casket', title: 'Тайник Кузи', text: 'Найти тайник Кузи в комнате любого дела', target: 1 },
+  ];
+  const questDef = (id) => QUEST_POOL.find((q) => q.id === id) || null;
+
   function sanitizeState(d) {
     const base = freshState();
     if (!d || typeof d !== 'object') return base;
@@ -781,6 +792,26 @@
           const c = Number(e.c);
           if (!Number.isInteger(c) || c < 0 || c > 3) return;
           base.daily.days[k] = { c, ok: e.ok ? 1 : 0 };
+        });
+      }
+      if (d.quests && typeof d.quests === 'object') {
+        base.quests.claimed = Math.max(0, Math.min(100000, Math.floor(Number(d.quests.claimed)) || 0));
+        const qd = d.quests.days && typeof d.quests.days === 'object' ? d.quests.days : {};
+        Object.keys(qd).filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k)).sort().slice(-QUEST_DAYS_KEEP).forEach((k) => {
+          const e = qd[k];
+          if (!e || typeof e !== 'object') return;
+          const day = { c: {}, claimed: {} };
+          const counts = e.c && typeof e.c === 'object' ? e.c : {};
+          Object.keys(counts).forEach((id) => {
+            if (!questDef(id)) return;
+            const n = Math.max(0, Math.min(9, Math.floor(Number(counts[id])) || 0));
+            if (n) day.c[id] = n;
+          });
+          const claims = e.claimed && typeof e.claimed === 'object' ? e.claimed : {};
+          Object.keys(claims).forEach((id) => {
+            if (questDef(id) && claims[id]) day.claimed[id] = 1;
+          });
+          base.quests.days[k] = day;
         });
       }
       if (d.trophies && typeof d.trophies === 'object') {
@@ -1288,6 +1319,59 @@
     return ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'][new Date(n * DAY_MS).getUTCDay()];
   }
 
+  // «Поручения Кузи»: каждый день по МСК активны 3 поручения из 4 (пропускается одно по номеру дня).
+  const questsClaimed = () => Math.max(0, Math.floor(Number(state.quests && state.quests.claimed) || 0));
+
+  function questsToday(now = Date.now()) {
+    const key = mskDateKey(now);
+    const num = dayNumberFromKey(key);
+    const pool = QUEST_POOL;
+    if (!Number.isFinite(num)) return { key, active: pool.slice(0, 3) };
+    const skip = ((num % pool.length) + pool.length) % pool.length;
+    return { key, active: pool.filter((q, i) => i !== skip) };
+  }
+
+  function questDay(key) {
+    if (!state.quests || typeof state.quests !== 'object') state.quests = { days: {}, claimed: 0 };
+    if (!state.quests.days || typeof state.quests.days !== 'object') state.quests.days = {};
+    let day = state.quests.days[key];
+    if (!day || typeof day !== 'object') { day = { c: {}, claimed: {} }; state.quests.days[key] = day; }
+    if (!day.c || typeof day.c !== 'object') day.c = {};
+    if (!day.claimed || typeof day.claimed !== 'object') day.claimed = {};
+    return day;
+  }
+
+  function trimQuestDays() {
+    if (!state.quests || !state.quests.days) return;
+    const keys = Object.keys(state.quests.days).sort();
+    while (keys.length > QUEST_DAYS_KEEP) delete state.quests.days[keys.shift()];
+  }
+
+  function questCount(key, id) {
+    const day = state.quests && state.quests.days && state.quests.days[key];
+    const n = day && day.c ? Number(day.c[id]) : 0;
+    return Number.isFinite(n) && n > 0 ? Math.min(9, Math.floor(n)) : 0;
+  }
+
+  function questIsClaimed(key, id) {
+    const day = state.quests && state.quests.days && state.quests.days[key];
+    return !!(day && day.claimed && day.claimed[id]);
+  }
+
+  function bumpQuest(id, now = Date.now()) {
+    const def = questDef(id);
+    if (!def) return false;
+    const today = questsToday(now);
+    if (!today.active.some((q) => q.id === id)) return false;
+    const day = questDay(today.key);
+    if (day.claimed[id]) return false;
+    const cur = Math.max(0, Math.floor(Number(day.c[id]) || 0));
+    if (cur >= 9) return false;
+    day.c[id] = cur + 1;
+    trimQuestDays();
+    return true;
+  }
+
   // Награды сыщика: открываются сами по мере прохождения, дата получения хранится в state.trophies.
   const TROPHY_DEFS = [
     { id: 'first', icon: 'magnifier', title: 'Первое дело', text: 'Закрыть первое дело', target: 1, value: () => closedCount() },
@@ -1308,6 +1392,8 @@
     { id: 'ny-30', icon: 'bell', title: 'Покоритель зимы', text: 'Пройти все 30 зимних дел', target: 30, value: () => nyClosedCount() },
     { id: 'daily-1', icon: 'note', title: 'Первый след', text: 'Разгадать загадку дня', target: 1, value: () => dailySolvedCount() },
     { id: 'daily-7', icon: 'candle', title: 'Неделя наблюдений', text: 'Разгадать загадки дня 7 дней подряд', target: 7, value: () => dailyBestStreak() },
+    { id: 'quests-10', icon: 'stamp', title: 'Кузин помощник', text: 'Выполнить 10 поручений Кузи', target: 10, value: () => questsClaimed() },
+    { id: 'quests-30', icon: 'paw', title: 'Правая лапа Кузи', text: 'Выполнить 30 поручений Кузи', target: 30, value: () => questsClaimed() },
   ];
   const trophyValue = (t) => {
     let v = 0;
@@ -1936,6 +2022,7 @@
       ['Собирайте звёзды', 'Число подсказок и строгость звёзд зависят от сложности в настройках. Лучший результат сохраняется при переигровке.'],
       ['Новогодняя игра', 'На главной есть отдельная «Новогодняя игра»: 30 зимних дел. В каждом — поиск предметов (16, 36 или 72 по сложности) по коробкам, «Три в ряд» за Кузю и «Мемори Сеи и Фриды»: 12 карточек и 6 пар. Пройдите все три этапа, чтобы открыть следующее дело.'],
       ['След дня', 'В дневнике во вкладке «След дня» каждый день по Москве появляется новая короткая загадка на внимание и логику — одна для всех сыщиков. Попытка одна, после ответа показываются разбор и статистика. Верные ответы подряд собирают серию и награды «Первый след» и «Неделя наблюдений».'],
+      ['Поручения Кузи', 'В «Досье сыщика» каждый день по Москве — три поручения из четырёх: закрыть дело вопросом по книге, убрать комнату на три звезды, выиграть в «Три в ряд» и найти тайник Кузи. Выполненное забирайте кнопкой «Забрать»: печать остаётся в досье, а за 10 и 30 поручений дают награды «Кузин помощник» и «Правая лапа Кузи».'],
     ];
     const html = `
       <div class="modal-head">
@@ -2222,6 +2309,7 @@
     if (idx === q.answer) {
       d.correct = true;
       d.choice = idx;
+      bumpQuest('case');
       save();
       if (play && play.L.id === level.id) {
         play.result = result;
@@ -3076,6 +3164,7 @@
     res.done = true;
     bag.results[level.id] = res;
     state.newyear[level.n] = true;
+    bumpQuest('case');
     save();
     sfx.win();
     fxConfetti(36);
@@ -3960,6 +4049,89 @@
     if (detail) detail.innerHTML = chronicleDetailHTML(key);
   }
 
+  /* ─────────────── Поручения Кузи: отображение и получение печатей ─────────────── */
+
+  function questTrophyHint(total) {
+    const next = TROPHY_DEFS.find((t) => (t.id === 'quests-10' || t.id === 'quests-30') && total < t.target);
+    if (!next) return 'Все награды за поручения получены.';
+    const left = next.target - total;
+    return `До награды «${next.title}» осталось ${left} ${pluralWord(left, 'поручение', 'поручения', 'поручений')}.`;
+  }
+
+  function questsInnerHTML() {
+    const today = questsToday();
+    const total = questsClaimed();
+    const rows = today.active.map((q) => {
+      const have = Math.min(q.target, questCount(today.key, q.id));
+      const claimed = questIsClaimed(today.key, q.id);
+      const ready = !claimed && have >= q.target;
+      const pct = Math.round((have / Math.max(1, q.target)) * 100);
+      const cls = `quest-row${claimed ? ' is-claimed' : ready ? ' is-ready' : ''}`;
+      let action;
+      if (claimed) action = `<span class="quest-done">${UI.check || ''}<span>Получено</span></span>`;
+      else if (ready) action = `<button class="btn btn-sm btn-primary quest-claim" type="button" data-action="quest-claim" data-id="${q.id}">Забрать</button>`;
+      else action = `<button class="btn btn-sm btn-ghost quest-claim" type="button" disabled>Забрать</button>`;
+      return `<div class="${cls}" data-quest="${q.id}" tabindex="-1">
+        <span class="quest-ico" aria-hidden="true">${iconSvg(q.icon)}</span>
+        <div class="quest-body">
+          <div class="quest-top"><b>${escHtml(q.title)}</b><span class="quest-count">${have} / ${q.target}</span></div>
+          <p>${escHtml(q.text)}</p>
+          <div class="quest-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${q.target}" aria-valuenow="${have}" aria-label="Поручение «${escHtml(q.title)}»"><i style="width:${pct}%"></i></div>
+        </div>
+        <div class="quest-action">${action}</div>
+      </div>`;
+    }).join('');
+    return `<div class="quests-head">
+        <div class="quests-head-main">
+          <h4>Поручения Кузи</h4>
+          <p class="quests-sub">Три дела на сегодня — они одинаковы для всех сыщиков и сменяются в полночь по Москве. Выполните поручение и заберите печать Кузи.</p>
+        </div>
+        <div class="quests-stamps" aria-live="polite">
+          <span class="quests-stamp-ico" aria-hidden="true">${iconSvg('stamp')}</span>
+          <div class="quests-stamps-body"><b>${total}</b><span>${pluralWord(total, 'печать', 'печати', 'печатей')} Кузи</span></div>
+          <em>${escHtml(questTrophyHint(total))}</em>
+        </div>
+      </div>
+      <div class="quests-list">${rows}</div>`;
+  }
+
+  function repaintQuests(focusId) {
+    const panel = document.getElementById('arch-panel-dossier');
+    const live = document.querySelector('[data-quests-live]');
+    if (panel) panel.innerHTML = dossierPanelHTML();
+    else if (live) live.innerHTML = questsInnerHTML();
+    const root = document.getElementById('arch-panel-dossier');
+    if (!root || !focusId) return;
+    const target = root.querySelector('.quest-claim:not([disabled])')
+      || root.querySelector(`.quest-row[data-quest="${focusId}"]`)
+      || root.querySelector('.quest-row');
+    if (target) { try { target.focus({ preventScroll: true }); } catch (err) { /* ignore */ } }
+  }
+
+  function claimQuest(id) {
+    const q = questDef(id);
+    if (!q) return false;
+    const today = questsToday();
+    if (!today.active.some((x) => x.id === id)) return false;
+    if (questIsClaimed(today.key, id)) return false;
+    if (questCount(today.key, id) < q.target) return false;
+    const day = questDay(today.key);
+    day.claimed[id] = 1;
+    if (!state.quests || typeof state.quests !== 'object') state.quests = { days: {}, claimed: 0 };
+    state.quests.claimed = Math.min(100000, Math.max(0, Math.floor(Number(state.quests.claimed) || 0)) + 1);
+    const fresh = syncTrophies(false);
+    save();
+    sfx.win();
+    repaintQuests(id);
+    if (fresh.length) {
+      const head = fresh.length > 1 ? `Новые награды: «${fresh[0].title}» и ещё ${fresh.length - 1}` : `Новая награда: «${fresh[0].title}»`;
+      toast(head, 'good', { action: { label: 'Награды', onClick: () => { location.hash = '#archive/trophies'; } } });
+    } else {
+      toast(`Поручение выполнено! Печать Кузи: всего ${state.quests.claimed}.`, 'good');
+    }
+    return true;
+  }
+
   function dossierPanelHTML() {
     const closed = closedCount();
     const stars = starsTotal();
@@ -4045,6 +4217,9 @@
           <div class="dossier-live" data-dossier-live>${dossierLiveHTML()}</div>
         </article>
         <div class="dossier-stats">${stats}</div>
+        <section class="dossier-card quests-card">
+          <div class="quests-live" data-quests-live>${questsInnerHTML()}</div>
+        </section>
         ${chronicleHTML()}
         <div class="dossier-cols">
           <section class="dossier-card">
@@ -5278,6 +5453,7 @@
     }
     bag.results[level.id] = base;
     delete bag.attempts[level.id];
+    if (base.stars >= 3) bumpQuest('three');
     save();
     play.cardNew = !old;
 
@@ -5387,6 +5563,7 @@
     const bag = bagOf(level);
     if (bag.secrets[level.id]) return;
     bag.secrets[level.id] = true;
+    bumpQuest('secret');
     save();
     btn.classList.add('is-found');
     btn.disabled = true;
@@ -6160,6 +6337,7 @@
       stars: Math.max(old.stars || 0, stars),
       reward: (old.reward || rewarded) ? 1 : 0,
     };
+    bumpQuest('tri');
     save();
     sfx.win();
     fxConfetti(36);
@@ -6582,6 +6760,7 @@
       case 'share-rating': sfx.click(); shareRating(); break;
       case 'share-dossier': sfx.click(); shareDossier(); break;
       case 'refresh-dossier': sfx.click(); loadDossierRemote(true); break;
+      case 'quest-claim': claimQuest(actEl.dataset.id); break;
       case 'chronicle-day': sfx.click(); selectChronicleDay(actEl.dataset.day); break;
       case 'daily-choice': answerDaily(Number(actEl.dataset.choice)); break;
       case 'card-open': openCardModal(actEl.dataset.level); break;

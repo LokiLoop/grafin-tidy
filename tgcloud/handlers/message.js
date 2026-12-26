@@ -84,6 +84,7 @@ function dossierText(info, name, all, week) {
     `🐟 Победы в «Три в ряд»: ${info.kuziaWins} из ${info.total}`,
     `❄️ Зимние дела: ${info.ny} из ${info.nyTotal}`,
     `🕯 След дня: ${info.dailySolved} ${plural(info.dailySolved, 'разгадка', 'разгадки', 'разгадок')} · серия ${info.dailyStreak} ${plural(info.dailyStreak, 'день', 'дня', 'дней')}`,
+    `📜 Поручений Кузи: ${info.quests}`,
     `🏆 Награды: ${info.trophies} из ${info.trophiesTotal}`,
   ];
   if (all && all.me) {

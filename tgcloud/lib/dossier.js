@@ -26,7 +26,7 @@ export const DOSSIER_RANKS = [
 export const DOSSIER_TROPHY_IDS = [
   'first', 'ten', 'fifty', 'hundred', 'all', 'flawless', 'three-stars',
   'stars-100', 'stars-300', 'secrets-10', 'secrets-50', 'cats-5', 'cats-20',
-  'kuzia-10', 'ny-10', 'ny-30', 'daily-1', 'daily-7',
+  'kuzia-10', 'ny-10', 'ny-30', 'daily-1', 'daily-7', 'quests-10', 'quests-30',
 ];
 
 function isObject(value) {
@@ -113,6 +113,8 @@ export function dossierSummary(state, now = Date.now()) {
   const kuziaWins = Object.keys(kuziaBag).filter((id) => kuziaBag[id] && Number(kuziaBag[id].wins) > 0).length;
   const trophiesBag = state && isObject(state.trophies) ? state.trophies : {};
   const trophies = DOSSIER_TROPHY_IDS.filter((id) => !!trophiesBag[id]).length;
+  const questsRaw = state && isObject(state.quests) ? Number(state.quests.claimed) : 0;
+  const quests = Number.isFinite(questsRaw) ? Math.max(0, Math.min(100000, Math.floor(questsRaw))) : 0;
   const daily = dailyInfo(state, now);
   return {
     closed,
@@ -125,6 +127,7 @@ export function dossierSummary(state, now = Date.now()) {
     ny,
     nyTotal: DOSSIER_NY_TOTAL,
     kuziaWins,
+    quests,
     trophies,
     trophiesTotal: DOSSIER_TROPHY_IDS.length,
     dailySolved: daily.solved,
