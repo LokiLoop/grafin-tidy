@@ -510,6 +510,7 @@
     scales: line('<path d="M12 3.2v17.6M7 20.8h10M5 7.2h14"/><path d="m5 7.2-3 6.1a3.1 3.1 0 0 0 6 0l-3-6.1zM19 7.2l-3 6.1a3.1 3.1 0 0 0 6 0l-3-6.1z"/><circle cx="12" cy="4.6" r="1" fill="currentColor" stroke="none"/>'),
     replay: line('<path d="M4 4.2v5.6h5.6"/><path d="M4.9 9.8a7.8 7.8 0 1 1 1.3 6.5"/>'),
     share: line('<path d="M12 15.4V4.2m0 0L7.8 8.4M12 4.2l4.2 4.2"/><path d="M5.2 13.6v4.4a2 2 0 0 0 2 2h9.6a2 2 0 0 0 2-2v-4.4"/>'),
+    bot: line('<path d="M20.6 3.8 3.4 10.7l5.4 2.2 2.2 5.4 9.6-14.5z"/><path d="m8.8 12.9 11.8-9.1"/>'),
     crown: solid('<path d="M3 7.5l4.7 3L12 4.5l4.3 6 4.7-3-1.6 9.1a1 1 0 0 1-1 .8H5.6a1 1 0 0 1-1-.8L3 7.5z"/>'),
     alert: line('<path d="M12 4 3.2 20h17.6L12 4z"/><path d="M12 10v4.2"/><circle cx="12" cy="17" r=".95" fill="currentColor" stroke="none"/>'),
     info: line('<circle cx="12" cy="12" r="9"/><path d="M12 11v5.2"/><circle cx="12" cy="7.6" r=".95" fill="currentColor" stroke="none"/>'),
@@ -4036,6 +4037,7 @@
               <div class="dossier-rank-ends"><span>${escHtml(rank.current.title)}</span><span>${rank.next ? escHtml(rank.next.title) : 'Вершина'}</span></div>
               <div class="dossier-hero-actions">
                 <button class="btn btn-sm btn-primary" type="button" data-action="share-dossier">${UI.share || ''}<span>Поделиться досье</span></button>
+                <a class="btn btn-sm btn-ghost dossier-bot-link" href="https://t.me/Averin_Game_bot?start=dossier" target="_blank" rel="noopener">${UI.bot || ''}<span>Досье в боте</span></a>
                 <button class="btn btn-sm btn-ghost" type="button" data-action="archive-tab" data-tab="trophies">${UI.crown || ''}<span>Награды</span></button>
               </div>
             </div>

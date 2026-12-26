@@ -1,5 +1,6 @@
 import { api } from 'sdk';
-import { getLeaderboard } from '../lib/players.js';
+import { displayName, getLeaderboard } from '../lib/players.js';
+import { getDossier } from '../lib/dossier.js';
 
 // Адрес Mini App на Telegram Serverless подставляется после первого push.
 const APP_URL = 'https://app9071012779.tgcloud.ai/';
@@ -21,6 +22,7 @@ const TEXT_HELP = [
   '• /daily — «След дня»: короткая загадка на внимание и логику, одна попытка, разбор и серия верных ответов. Она же ждёт в дневнике во вкладке «След дня».',
   '• Прогресс привязан к вашему Telegram ID, хранится в облаке Telegram и в защищённом serverless-хранилище.',
   '• /rating — живой рейтинг сыщиков: дела, звёзды и находки; /week — рейтинг за неделю. Таблица также есть в дневнике.',
+  '• /dossier — личное досье сыщика: звание, дела, звёзды, находки Кузи, серия «Следа дня», награды и место в рейтинге. Оно же — вкладка «Досье сыщика» в дневнике.',
 ].join('\n');
 
 const TEXT_DAILY = [
@@ -41,6 +43,62 @@ const WEEK_KEYBOARD = {
 const DAILY_KEYBOARD = {
   inline_keyboard: [[{ text: 'Открыть след дня', web_app: { url: APP_URL + '#archive/daily' } }]],
 };
+const DOSSIER_KEYBOARD = {
+  inline_keyboard: [[
+    { text: 'Открыть досье', web_app: { url: APP_URL + '#archive/dossier' } },
+    { text: 'Рейтинг', web_app: { url: APP_URL + '#archive/rating' } },
+  ]],
+};
+
+const TEXT_DOSSIER_EMPTY = [
+  'Досье сыщика — «Граф Аверин · Уютные дела»',
+  '',
+  'В облаке пока нет закрытых дел. Начните первое расследование — и здесь появятся звание, звёзды, находки Кузи, серия «Следа дня», награды и место в рейтинге.',
+  '',
+  'Открыть игру — кнопка ниже.',
+].join('\n');
+
+const TEXT_DOSSIER_ERROR = 'Досье временно недоступно. Попробуйте чуть позже или откройте игру.';
+
+function rankProgressBar(pct) {
+  const full = Math.max(0, Math.min(10, Math.round(pct / 10)));
+  return '▰'.repeat(full) + '▱'.repeat(10 - full) + ` ${pct}%`;
+}
+
+function dossierText(info, name, all, week) {
+  const deals = (n) => `${n} ${plural(n, 'дело', 'дела', 'дел')}`;
+  const stars = (n) => `${n} ${plural(n, 'звезда', 'звезды', 'звёзд')}`;
+  const rank = info.rank;
+  const lines = [
+    `📔 Досье сыщика · ${name}`,
+    '',
+    `🏅 Звание: ${rank.title}`,
+    rank.next
+      ? `До звания «${rank.next}» осталось ${deals(rank.remaining)}.`
+      : `Высшее звание: все ${info.total} дел закрыты.`,
+    rankProgressBar(rank.pct),
+    '',
+    `📊 Дела: ${info.closed} из ${info.total} · ⭐ ${info.stars} из ${info.starsMax}`,
+    `🔎 Находки Кузи: ${info.secrets} из ${info.total}`,
+    `🐾 Секреты Сеи и Фриды: ${info.bonuses} из ${info.bonusesTotal}`,
+    `🐟 Победы в «Три в ряд»: ${info.kuziaWins} из ${info.total}`,
+    `❄️ Зимние дела: ${info.ny} из ${info.nyTotal}`,
+    `🕯 След дня: ${info.dailySolved} ${plural(info.dailySolved, 'разгадка', 'разгадки', 'разгадок')} · серия ${info.dailyStreak} ${plural(info.dailyStreak, 'день', 'дня', 'дней')}`,
+    `🏆 Награды: ${info.trophies} из ${info.trophiesTotal}`,
+  ];
+  if (all && all.me) {
+    lines.push('', `🏆 В общем зачёте: ${all.me.rank}-е место из ${all.players} · ${deals(all.me.closed)} · ${stars(all.me.stars)}`);
+  } else if (all) {
+    lines.push('', '🏆 В общем зачёте: пока без места — закройте первое дело.');
+  }
+  if (week) {
+    lines.push(week.me
+      ? `📅 За неделю: ${deals(week.me.closed)} · ${stars(week.me.stars)} · ${week.me.rank}-е место из ${week.players}`
+      : '📅 За неделю: пока без закрытых дел.');
+  }
+  lines.push('', 'Досье обновляется после каждого дела. Открыть его в игре — кнопка ниже.');
+  return lines.join('\n');
+}
 
 function plural(n, one, few, many) {
   const m10 = n % 10;
@@ -90,6 +148,35 @@ export default async function (message) {
   const text = (message.text || '').trim();
   if (/^\/daily(@\w+)?(\s|$)/.test(text)) {
     await api.sendMessage({ chat_id: chatId, text: TEXT_DAILY, reply_markup: DAILY_KEYBOARD, disable_web_page_preview: true });
+    return;
+  }
+  const start = /^\/start(?:\s+(\S+))?/.exec(text);
+  const startPayload = start && start[1] ? start[1].toLowerCase() : '';
+  if (/^\/dossier(@\w+)?(\s|$)/.test(text) || startPayload === 'dossier') {
+    const from = message.from || {};
+    const uid = from.id != null ? String(from.id) : '';
+    let info;
+    try {
+      info = await getDossier(uid);
+    } catch (err) {
+      console.error(err);
+      await api.sendMessage({ chat_id: chatId, text: TEXT_DOSSIER_ERROR, reply_markup: KEYBOARD, disable_web_page_preview: true });
+      return;
+    }
+    if (!info) {
+      await api.sendMessage({ chat_id: chatId, text: TEXT_DOSSIER_EMPTY, reply_markup: KEYBOARD, disable_web_page_preview: true });
+      return;
+    }
+    let all = null;
+    let week = null;
+    try { all = await getLeaderboard(uid, 'all'); } catch (err) { console.error(err); }
+    try { week = await getLeaderboard(uid, 'week'); } catch (err) { console.error(err); }
+    await api.sendMessage({
+      chat_id: chatId,
+      text: dossierText(info, displayName(from), all, week),
+      reply_markup: DOSSIER_KEYBOARD,
+      disable_web_page_preview: true,
+    });
     return;
   }
   const cmd = /^\/(rating|top|week)(@\w+)?(\s|$)/.exec(text);
