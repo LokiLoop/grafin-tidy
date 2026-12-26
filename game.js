@@ -1075,6 +1075,11 @@
       if (level && isUnlocked(level)) return '#kuzia/' + level.id;
     }
     if (raw === 'cases' || raw === 'archive') return '#' + raw;
+    const cs = /^case_(\d+)$/.exec(raw);
+    if (cs) {
+      const level = LEVEL_BY_ID.get(parseInt(cs[1], 10));
+      if (level) { casesQuery = '№ ' + level.id; return '#cases'; }
+    }
     if (raw === 'dossier') return '#archive/dossier';
     if (raw === 'daily') return '#archive/daily';
     if (raw === 'trophies') return '#archive/trophies';
@@ -2197,6 +2202,7 @@
       title = 'Дело закрыто!';
       sub = `Комната убрана, Кузя выиграл партию, ответ по книге верен. Рассказ № ${level.id} открыт в дневнике.`;
       actions = `${nextActionHTML(level)}
+         <button class="btn btn-ghost" type="button" data-action="share-case" data-level="${level.id}">${UI.share || ''}<span>Поделиться делом</span></button>
          <button class="btn btn-ghost" type="button" data-action="replay" data-level="${level.id}">${UI.replay} Переиграть</button>
          <a class="btn btn-ghost" href="#cases">К делам</a>`;
     } else if (won) {
@@ -4057,6 +4063,24 @@
       dossierRemote.data = ok ? res : null;
       paint();
     });
+  }
+
+  function shareCase(levelId) {
+    const level = findLevel(levelId);
+    const res = level && state.results ? state.results[level.id] : null;
+    if (!level || !res || !res.deduction || res.deduction.correct !== true) return;
+    const errRaw = Number(res.errors);
+    const errors = Number.isFinite(errRaw) ? Math.max(0, Math.floor(errRaw)) : 0;
+    const secret = !!state.secrets[level.id];
+    const link = 'https://t.me/Averin_Game_bot?startapp=case_' + level.id;
+    const text = `Дело № ${level.id} «${level.title}» закрыто в «Граф Аверин · Уютные дела»: ⭐ ${res.stars} из 3 · ошибок: ${errors} · тайник: ${secret ? 'найден' : 'не найден'}. Присоединяйтесь к расследованиям!`;
+    const url = 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(text);
+    const t = tgApp();
+    try {
+      if (t && typeof t.openTelegramLink === 'function') { t.openTelegramLink(url); return; }
+      if (t && typeof t.openLink === 'function') { t.openLink(url); return; }
+    } catch (err) { /* ignore */ }
+    window.open(url, '_blank', 'noopener');
   }
 
   function shareTrophies() {
@@ -6979,6 +7003,7 @@
         break;
       }
       case 'share-rating': sfx.click(); shareRating(); break;
+      case 'share-case': sfx.click(); shareCase(actEl.dataset.level); break;
       case 'share-trophies': sfx.click(); shareTrophies(); break;
       case 'share-dossier': sfx.click(); shareDossier(); break;
       case 'share-daily': sfx.click(); shareDaily(); break;

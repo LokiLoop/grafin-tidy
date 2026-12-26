@@ -231,9 +231,16 @@ function casesKeyboard(info) {
   return { inline_keyboard: [row] };
 }
 
+// Текст и ссылка те же, что у кнопки «Поделиться делом» в окне закрытия дела.
+function caseShareUrl(info) {
+  const text = `Дело № ${info.id} «${info.title}» закрыто в «Граф Аверин · Уютные дела»: ⭐ ${info.stars} из 3 · ошибок: ${info.errors} · тайник: ${info.secret ? 'найден' : 'не найден'}. Присоединяйтесь к расследованиям!`;
+  return shareUrl('https://t.me/Averin_Game_bot?startapp=case_' + info.id, text);
+}
+
 function caseKeyboard(info) {
   const rows = [[{ text: `Открыть дело № ${info.id}`, web_app: { url: caseOpenUrl(info) } }]];
   if (info.status === 'locked') rows.push([{ text: 'Открыть дела', web_app: { url: APP_URL + '#cases' } }]);
+  if (info.status === 'closed') rows.push([{ text: 'Поделиться делом', url: caseShareUrl(info) }]);
   return { inline_keyboard: rows };
 }
 

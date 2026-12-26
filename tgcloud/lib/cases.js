@@ -44,6 +44,8 @@ export function caseInfo(state, id) {
   const placed = att && Array.isArray(att.placed) ? att.placed.length : 0;
   const unlocked = c.id === 1 || closedAt(state, c.id - 1);
   const stars = res ? Math.max(1, Math.min(3, Math.floor(Number(res.stars)) || 1)) : 0;
+  const errRaw = res ? Number(res.errors) : 0;
+  const errors = Number.isFinite(errRaw) ? Math.max(0, Math.floor(errRaw)) : 0;
   let status;
   if (closed) status = 'closed';
   else if (res) status = kuziaWins > 0 ? 'quiz' : 'kuzia';
@@ -62,6 +64,7 @@ export function caseInfo(state, id) {
     closed,
     roomDone,
     stars,
+    errors,
     stars3: closed && stars >= 3,
     secret: !!secrets[c.id],
     kuziaWins,
