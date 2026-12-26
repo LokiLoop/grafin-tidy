@@ -92,6 +92,10 @@ function dailyText(status, name) {
   return lines.join('\n');
 }
 
+function shareUrl(link, text) {
+  return 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(text);
+}
+
 // Кнопка «Поделиться следом» в /daily: тот же текст, что и в игре.
 function dailyShareUrl(status) {
   const lines = [
@@ -101,8 +105,7 @@ function dailyShareUrl(status) {
   ];
   if (status.streak > 0) lines.push(`Серия: ${status.streak} ${plural(status.streak, 'день', 'дня', 'дней')} подряд.`);
   lines.push('Попробуйте разгадать сегодняшний след!');
-  return 'https://t.me/share/url?url=' + encodeURIComponent('https://t.me/Averin_Game_bot?startapp=daily') +
-    '&text=' + encodeURIComponent(lines.join('\n'));
+  return shareUrl('https://t.me/Averin_Game_bot?startapp=daily', lines.join('\n'));
 }
 
 function dailyKeyboard(status) {
@@ -121,12 +124,52 @@ const WEEK_KEYBOARD = {
 const DAILY_KEYBOARD = {
   inline_keyboard: [[{ text: 'Открыть след дня', web_app: { url: APP_URL + '#archive/daily' } }]],
 };
-const DOSSIER_KEYBOARD = {
-  inline_keyboard: [[
-    { text: 'Открыть досье', web_app: { url: APP_URL + '#archive/dossier' } },
-    { text: 'Рейтинг', web_app: { url: APP_URL + '#archive/rating' } },
-  ]],
-};
+// Тот же текст, что и в кнопке «Поделиться досье» в игре.
+function dossierShareUrl(info) {
+  const text = `Моё досье в «Граф Аверин · Уютные дела»: звание «${info.rank.title}», ${info.closed} ${plural(info.closed, 'закрытое дело', 'закрытых дела', 'закрытых дел')}, ${info.stars} ${plural(info.stars, 'звезда', 'звезды', 'звёзд')} и ${info.trophies} ${plural(info.trophies, 'награда', 'награды', 'наград')}. Присоединяйтесь к расследованиям!`;
+  return shareUrl('https://t.me/Averin_Game_bot?startapp=dossier', text);
+}
+function dossierKeyboard(info) {
+  return {
+    inline_keyboard: [
+      [
+        { text: 'Открыть досье', web_app: { url: APP_URL + '#archive/dossier' } },
+        { text: 'Рейтинг', web_app: { url: APP_URL + '#archive/rating' } },
+      ],
+      [{ text: 'Поделиться досье', url: dossierShareUrl(info) }],
+    ],
+  };
+}
+// Текст тот же, что и в игре; без места в рейтинге — простое приглашение.
+function ratingShareUrl(data) {
+  const weekly = data.scope === 'week';
+  const link = 'https://t.me/Averin_Game_bot?startapp=' + (weekly ? 'rating_week' : 'rating');
+  let text;
+  if (data.me) {
+    const deals = `${data.me.closed} ${plural(data.me.closed, 'закрытое дело', 'закрытых дела', 'закрытых дел')}`;
+    const stars = `${data.me.stars} ${plural(data.me.stars, 'звезда', 'звезды', 'звёзд')}`;
+    text = weekly
+      ? `За эту неделю в «Граф Аверин · Уютные дела» у меня ${deals} и ${stars}. Присоединяйтесь к недельному рейтингу сыщиков!`
+      : `В «Граф Аверин · Уютные дела» у меня ${deals} и ${stars}. Присоединяйтесь к рейтингу сыщиков!`;
+  } else {
+    text = weekly
+      ? 'Присоединяйтесь к недельному рейтингу сыщиков в «Граф Аверин · Уютные дела»!'
+      : 'Присоединяйтесь к рейтингу сыщиков в «Граф Аверин · Уютные дела»!';
+  }
+  return shareUrl(link, text);
+}
+function ratingKeyboard(data) {
+  const weekly = data.scope === 'week';
+  return {
+    inline_keyboard: [
+      [weekly
+        ? { text: 'Открыть недельный рейтинг', web_app: { url: APP_URL + '?r=week#archive/rating' } }
+        : { text: 'Открыть игру', web_app: { url: APP_URL } }],
+      [{ text: 'Позвать друга', url: ratingShareUrl(data) }],
+    ],
+  };
+}
+
 const QUESTS_KEYBOARD = {
   inline_keyboard: [[
     { text: 'Открыть поручения', web_app: { url: APP_URL + '#archive/dossier' } },
@@ -488,7 +531,7 @@ export default async function (message) {
     await api.sendMessage({
       chat_id: chatId,
       text: dossierText(info, displayName(from), all, week),
-      reply_markup: DOSSIER_KEYBOARD,
+      reply_markup: dossierKeyboard(info),
       disable_web_page_preview: true,
     });
     return;
@@ -579,14 +622,21 @@ export default async function (message) {
   if (cmd) {
     const scope = cmd[1] === 'week' ? 'week' : 'all';
     let body;
+    let data = null;
     try {
       const from = message.from && message.from.id != null ? { id: message.from.id } : null;
-      body = ratingText(await getLeaderboard(from ? String(from.id) : '', scope));
+      data = await getLeaderboard(from ? String(from.id) : '', scope);
+      body = ratingText(data);
     } catch (err) {
       console.error(err);
       body = 'Рейтинг временно недоступен. Попробуйте чуть позже или откройте игру.';
     }
-    await api.sendMessage({ chat_id: chatId, text: body, reply_markup: scope === 'week' ? WEEK_KEYBOARD : KEYBOARD, disable_web_page_preview: true });
+    await api.sendMessage({
+      chat_id: chatId,
+      text: body,
+      reply_markup: data ? ratingKeyboard(data) : (scope === 'week' ? WEEK_KEYBOARD : KEYBOARD),
+      disable_web_page_preview: true,
+    });
     return;
   }
   const isHelp = text.startsWith('/help');
