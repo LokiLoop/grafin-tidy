@@ -3825,6 +3825,140 @@
     window.open(url, '_blank', 'noopener');
   }
 
+  function chronicleCounts() {
+    const map = new Map();
+    const bump = (key, field) => {
+      if (typeof key !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(key)) return;
+      let rec = map.get(key);
+      if (!rec) { rec = { cases: 0, ny: 0, daily: 0, total: 0 }; map.set(key, rec); }
+      rec[field] += 1;
+      rec.total += 1;
+    };
+    LEVELS.forEach((L) => {
+      if (!isClosed(L.id)) return;
+      const r = state.results && state.results[L.id];
+      const ts = r ? Number(r.completedAt) : 0;
+      if (ts > 0) bump(mskDateKey(ts), 'cases');
+    });
+    NY_LEVELS.forEach((L) => {
+      const r = state.ny && state.ny.results && state.ny.results[L.id];
+      if (!r || !r.done) return;
+      const ts = Number(r.completedAt);
+      if (ts > 0) bump(mskDateKey(ts), 'ny');
+    });
+    const days = state.daily && state.daily.days;
+    if (days && typeof days === 'object') {
+      Object.keys(days).forEach((key) => { if (days[key] && days[key].ok === 1) bump(key, 'daily'); });
+    }
+    return map;
+  }
+
+  function chronicleDayLabel(key) {
+    const n = dayNumberFromKey(key);
+    if (!Number.isFinite(n)) return '';
+    const d = new Date(n * DAY_MS);
+    const base = `${d.getUTCDate()} ${MONTHS_GEN[d.getUTCMonth()]}`;
+    return String(d.getUTCFullYear()) === mskDateKey().slice(0, 4) ? base : `${base} ${d.getUTCFullYear()}`;
+  }
+
+  function chronicleDetailHTML(key, map) {
+    const rec = (map || chronicleCounts()).get(key);
+    const parts = [];
+    if (rec) {
+      if (rec.cases) parts.push(`${rec.cases} ${pluralWord(rec.cases, 'дело', 'дела', 'дел')}`);
+      if (rec.ny) parts.push(`${rec.ny} ${pluralWord(rec.ny, 'зимнее дело', 'зимних дела', 'зимних дел')}`);
+      if (rec.daily) parts.push(`${rec.daily} ${pluralWord(rec.daily, 'загадка', 'загадки', 'загадок')}`);
+    }
+    const label = (key === mskDateKey() ? 'Сегодня, ' : '') + chronicleDayLabel(key);
+    const text = parts.length ? parts.join(', ') : 'пока без событий — закройте дело или разгадайте след дня';
+    return `<span>${escHtml(label)}</span><b>${escHtml(text)}</b>`;
+  }
+
+  const CHRONICLE_WEEKS = 10;
+  let chronicleSelected = '';
+
+  function chronicleStreak(map, todayNum) {
+    let n = todayNum;
+    if (!map.has(dateKeyFromDayNumber(n))) n -= 1;
+    let streak = 0;
+    while (streak < 400 && map.has(dateKeyFromDayNumber(n))) { streak += 1; n -= 1; }
+    return streak;
+  }
+
+  function chronicleHTML() {
+    const map = chronicleCounts();
+    const todayKey = mskDateKey();
+    const todayNum = dayNumberFromKey(todayKey);
+    const todayDow = (new Date(todayNum * DAY_MS).getUTCDay() + 6) % 7;
+    const startNum = todayNum - todayDow - (CHRONICLE_WEEKS - 1) * 7;
+    const endNum = startNum + CHRONICLE_WEEKS * 7 - 1;
+    const selNum = dayNumberFromKey(chronicleSelected);
+    if (!Number.isFinite(selNum) || selNum < startNum || selNum > todayNum) chronicleSelected = todayKey;
+    let activeWindow = 0;
+    let bestKey = '';
+    let bestCount = 0;
+    const cells = [];
+    for (let n = startNum; n <= endNum; n += 1) {
+      const key = dateKeyFromDayNumber(n);
+      if (n > todayNum) {
+        cells.push('<span class="chronicle-cell is-future" aria-hidden="true"></span>');
+        continue;
+      }
+      const rec = map.get(key);
+      const total = rec ? rec.total : 0;
+      if (total > 0) {
+        activeWindow += 1;
+        if (total > bestCount) { bestCount = total; bestKey = key; }
+      }
+      const isToday = key === todayKey;
+      const isSel = key === chronicleSelected;
+      const label = `${chronicleDayLabel(key)}: ${total ? `${total} ${pluralWord(total, 'событие', 'события', 'событий')}` : 'без событий'}`;
+      cells.push(`<button class="chronicle-cell is-l${Math.min(4, total)}${isToday ? ' is-today' : ''}${isSel ? ' is-selected' : ''}" type="button" data-action="chronicle-day" data-day="${key}" aria-label="${escHtml(label)}" aria-pressed="${isSel}"></button>`);
+    }
+    const streak = chronicleStreak(map, todayNum);
+    const bestFact = bestKey
+      ? `<b>${bestCount}</b><span>${pluralWord(bestCount, 'событие', 'события', 'событий')} · лучший день ${escHtml(chronicleDayLabel(bestKey))}</span>`
+      : '<b>0</b><span>лучший день впереди</span>';
+    return `<section class="dossier-card chronicle-card">
+      <div class="chronicle-head">
+        <div>
+          <h4>Хроника сыщика</h4>
+          <p class="chronicle-sub">Закрытые дела, зимние дела и «След дня» за последние ${CHRONICLE_WEEKS} недель. Нажмите на день, чтобы увидеть подробности.</p>
+        </div>
+        <div class="chronicle-legend" aria-hidden="true"><span>меньше</span><i class="chronicle-swatch is-l0"></i><i class="chronicle-swatch is-l1"></i><i class="chronicle-swatch is-l2"></i><i class="chronicle-swatch is-l3"></i><i class="chronicle-swatch is-l4"></i><span>больше</span></div>
+      </div>
+      <div class="chronicle-body">
+        <div class="chronicle-grid-wrap">
+          <div class="chronicle-grid" role="group" aria-label="Активность по дням за ${CHRONICLE_WEEKS} недель">${cells.join('')}</div>
+        </div>
+        <div class="chronicle-side">
+          <div class="chronicle-facts">
+            <div class="chronicle-fact"><b>${activeWindow}</b><span>активных ${pluralWord(activeWindow, 'день', 'дня', 'дней')} из ${CHRONICLE_WEEKS * 7}</span></div>
+            <div class="chronicle-fact"><b>${streak}</b><span>${pluralWord(streak, 'день', 'дня', 'дней')} подряд</span></div>
+            <div class="chronicle-fact is-best">${bestFact}</div>
+          </div>
+          <div class="chronicle-detail" data-chronicle-detail aria-live="polite">${chronicleDetailHTML(chronicleSelected, map)}</div>
+        </div>
+      </div>
+    </section>`;
+  }
+
+  function selectChronicleDay(key) {
+    const n = dayNumberFromKey(key);
+    if (!Number.isFinite(n) || n > dayNumberFromKey(mskDateKey())) return;
+    const cell = Array.from(document.querySelectorAll('.chronicle-cell[data-day]')).find((el) => el.dataset.day === key);
+    if (!cell) return;
+    chronicleSelected = key;
+    document.querySelectorAll('.chronicle-cell.is-selected').forEach((el) => {
+      el.classList.remove('is-selected');
+      el.setAttribute('aria-pressed', 'false');
+    });
+    cell.classList.add('is-selected');
+    cell.setAttribute('aria-pressed', 'true');
+    const detail = document.querySelector('[data-chronicle-detail]');
+    if (detail) detail.innerHTML = chronicleDetailHTML(key);
+  }
+
   function dossierPanelHTML() {
     const closed = closedCount();
     const stars = starsTotal();
@@ -3909,6 +4043,7 @@
           <div class="dossier-live" data-dossier-live>${dossierLiveHTML()}</div>
         </article>
         <div class="dossier-stats">${stats}</div>
+        ${chronicleHTML()}
         <div class="dossier-cols">
           <section class="dossier-card">
             <h4>Последние победы</h4>
@@ -6445,6 +6580,7 @@
       case 'share-rating': sfx.click(); shareRating(); break;
       case 'share-dossier': sfx.click(); shareDossier(); break;
       case 'refresh-dossier': sfx.click(); loadDossierRemote(true); break;
+      case 'chronicle-day': sfx.click(); selectChronicleDay(actEl.dataset.day); break;
       case 'daily-choice': answerDaily(Number(actEl.dataset.choice)); break;
       case 'card-open': openCardModal(actEl.dataset.level); break;
       case 'secret': openSecret(actEl); break;
