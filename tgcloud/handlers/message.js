@@ -141,9 +141,19 @@ function dossierKeyboard(info) {
     ],
   };
 }
-const TROPHIES_KEYBOARD = {
-  inline_keyboard: [[{ text: 'Открыть награды', web_app: { url: APP_URL + '#archive/trophies' } }]],
-};
+// Тот же текст, что и в кнопке «Поделиться наградами» в игре.
+function trophiesShareUrl(info) {
+  const text = `Мои награды в «Граф Аверин · Уютные дела»: ${info.earned} из ${info.total} наград · ${info.percent}% коллекции. Присоединяйтесь к расследованиям!`;
+  return shareUrl('https://t.me/Averin_Game_bot?startapp=trophies', text);
+}
+function trophiesKeyboard(info) {
+  return {
+    inline_keyboard: [
+      [{ text: 'Открыть награды', web_app: { url: APP_URL + '#archive/trophies' } }],
+      [{ text: 'Поделиться наградами', url: trophiesShareUrl(info) }],
+    ],
+  };
+}
 // Текст тот же, что и в игре; без места в рейтинге — простое приглашение.
 function ratingShareUrl(data) {
   const weekly = data.scope === 'week';
@@ -544,7 +554,7 @@ export default async function (message) {
     await api.sendMessage({
       chat_id: chatId,
       text: trophiesText(info, displayName(from)),
-      reply_markup: TROPHIES_KEYBOARD,
+      reply_markup: trophiesKeyboard(info),
       disable_web_page_preview: true,
     });
     return;

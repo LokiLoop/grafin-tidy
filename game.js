@@ -1077,6 +1077,7 @@
     if (raw === 'cases' || raw === 'archive') return '#' + raw;
     if (raw === 'dossier') return '#archive/dossier';
     if (raw === 'daily') return '#archive/daily';
+    if (raw === 'trophies') return '#archive/trophies';
     if (raw === 'rating' || raw === 'rating_week') {
       pendingRatingScope = raw === 'rating_week' ? 'week' : 'all';
       return '#archive/rating';
@@ -3680,6 +3681,7 @@
     }).join('');
     return `<div class="section-head"><h2>Награды сыщика</h2><p>Награды открываются сами по мере прохождения: ${unlocked} из ${total} получено. Загляните сюда после закрытого дела, новой победы за Кузю или разгаданного следа дня.</p></div>
       <div class="trophy-tools">
+        <button class="btn btn-sm btn-primary trophy-share-btn" type="button" data-action="share-trophies">${UI.share || ''}<span>Поделиться наградами</span></button>
         <a class="btn btn-sm btn-ghost trophy-bot-link" href="https://t.me/Averin_Game_bot?start=trophies" target="_blank" rel="noopener">${UI.bot || ''}<span>Награды в боте</span></a>
       </div>
       <div class="trophy-hero">
@@ -4055,6 +4057,21 @@
       dossierRemote.data = ok ? res : null;
       paint();
     });
+  }
+
+  function shareTrophies() {
+    const total = TROPHY_DEFS.length;
+    const unlocked = TROPHY_DEFS.filter(trophyUnlocked).length;
+    const percent = total ? Math.round((unlocked / total) * 100) : 0;
+    const link = 'https://t.me/Averin_Game_bot?startapp=trophies';
+    const text = `Мои награды в «Граф Аверин · Уютные дела»: ${unlocked} из ${total} наград · ${percent}% коллекции. Присоединяйтесь к расследованиям!`;
+    const url = 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(text);
+    const t = tgApp();
+    try {
+      if (t && typeof t.openTelegramLink === 'function') { t.openTelegramLink(url); return; }
+      if (t && typeof t.openLink === 'function') { t.openLink(url); return; }
+    } catch (err) { /* ignore */ }
+    window.open(url, '_blank', 'noopener');
   }
 
   function shareDossier() {
@@ -6962,6 +6979,7 @@
         break;
       }
       case 'share-rating': sfx.click(); shareRating(); break;
+      case 'share-trophies': sfx.click(); shareTrophies(); break;
       case 'share-dossier': sfx.click(); shareDossier(); break;
       case 'share-daily': sfx.click(); shareDaily(); break;
       case 'refresh-dossier': sfx.click(); loadDossierRemote(true); break;
