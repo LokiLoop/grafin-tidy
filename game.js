@@ -34,6 +34,7 @@
     { id: 'kuzia', label: 'Кузины расследования' },
     { id: 'book', label: 'Книга за 300 рассказов' },
     { id: 'cards', label: 'Карточки дел' },
+    { id: 'trophies', label: 'Награды сыщика' },
     { id: 'rating', label: 'Рейтинг сыщиков' },
   ];
   const LEVEL_ART = typeof window.levelArt === 'function' ? window.levelArt : null;
@@ -687,7 +688,7 @@
     return { attempts: {}, results: {}, secrets: {}, sniff: {}, kuzia: {}, memory: {} };
   }
   function freshState() {
-    return { sound: true, vibration: true, results: {}, secrets: {}, bonuses: {}, sniff: {}, kuzia: {}, newyear: {}, ny: freshNyBag(), difficulty: 'normal', attempts: {}, ts: 0, uid: '' };
+    return { sound: true, vibration: true, results: {}, secrets: {}, bonuses: {}, trophies: {}, sniff: {}, kuzia: {}, newyear: {}, ny: freshNyBag(), difficulty: 'normal', attempts: {}, ts: 0, uid: '' };
   }
   function freshAttempt() {
     return { placed: [], assign: {}, errors: 0, hints: 0, kuzia: 0 };
@@ -770,6 +771,11 @@
       if (d.bonuses && typeof d.bonuses === 'object') {
         BONUSES.forEach((b) => { if (d.bonuses[b.level]) base.bonuses[b.level] = true; });
       }
+      if (d.trophies && typeof d.trophies === 'object') {
+        Object.keys(d.trophies).slice(0, 64).forEach((id) => {
+          if (/^[a-z0-9-]{1,24}$/.test(id) && d.trophies[id]) base.trophies[id] = Math.max(1, Math.floor(Number(d.trophies[id])) || 1);
+        });
+      }
       if (d.sniff && typeof d.sniff === 'object') {
         LEVELS.forEach((L) => {
           const sn = d.sniff[L.id];
@@ -825,6 +831,7 @@
 
   let state = loadState();
   function save() {
+    try { syncTrophies(true); } catch (err) { /* ignore */ }
     state.ts = Date.now();
     const uid = tgUid();
     if (uid) state.uid = uid;
@@ -1177,6 +1184,55 @@
   const kuziaWinsCount = () => LEVELS.filter((L) => state.kuzia[L.id] && state.kuzia[L.id].wins > 0).length;
   const nyClosedCount = () => NY_LEVELS.filter((L) => isClosed(L.id)).length;
   const starsTotal = () => LEVELS.reduce((sum, L) => sum + (state.results[L.id] ? state.results[L.id].stars : 0), 0);
+  const hasFlawless = () => LEVELS.some((L) => {
+    const r = state.results[L.id];
+    return !!r && (Number(r.errors) || 0) === 0;
+  });
+  const hasThreeStars = () => LEVELS.some((L) => {
+    const r = state.results[L.id];
+    return !!r && (Number(r.stars) || 0) >= 3;
+  });
+
+  // Награды сыщика: открываются сами по мере прохождения, дата получения хранится в state.trophies.
+  const TROPHY_DEFS = [
+    { id: 'first', icon: 'magnifier', title: 'Первое дело', text: 'Закрыть первое дело', target: 1, value: () => closedCount() },
+    { id: 'ten', icon: 'notebook', title: 'Десять раскрытий', text: 'Закрыть 10 дел', target: 10, value: () => closedCount() },
+    { id: 'fifty', icon: 'folder', title: 'Пятьдесят дел', text: 'Закрыть 50 дел', target: 50, value: () => closedCount() },
+    { id: 'hundred', icon: 'key', title: 'Сотня дел', text: 'Закрыть 100 дел', target: 100, value: () => closedCount() },
+    { id: 'all', icon: 'cup', title: 'Легенда Петербурга', text: 'Закрыть все 300 дел', target: LEVELS.length, value: () => closedCount() },
+    { id: 'flawless', icon: 'feather', title: 'Без единой ошибки', text: 'Собрать комнату без единого промаха', target: 1, value: () => (hasFlawless() ? 1 : 0) },
+    { id: 'three-stars', icon: 'orb', title: 'Сияние трёх звёзд', text: 'Собрать комнату на три звезды', target: 1, value: () => (hasThreeStars() ? 1 : 0) },
+    { id: 'stars-100', icon: 'stardust', title: 'Звёздный сыщик', text: 'Собрать 100 звёзд', target: 100, value: () => starsTotal() },
+    { id: 'stars-300', icon: 'crystal', title: 'Сияющее созвездие', text: 'Собрать 300 звёзд', target: 300, value: () => starsTotal() },
+    { id: 'secrets-10', icon: 'casket', title: 'Находчивый', text: 'Найти 10 тайников Кузи', target: 10, value: () => secretsFoundCount() },
+    { id: 'secrets-50', icon: 'lantern', title: 'Хранитель тайн', text: 'Найти 50 тайников Кузи', target: 50, value: () => secretsFoundCount() },
+    { id: 'cats-5', icon: 'paw', title: 'Друг Сеи и Фриды', text: 'Открыть 5 кошачьих секретов', target: 5, value: () => bonusesFoundCount() },
+    { id: 'cats-20', icon: 'collar', title: 'Кошачий поверенный', text: 'Открыть все 20 секретов Сеи и Фриды', target: 20, value: () => bonusesFoundCount() },
+    { id: 'kuzia-10', icon: 'fish', title: 'Кузин талант', text: 'Выиграть 10 партий в «Три в ряд»', target: 10, value: () => kuziaWinsCount() },
+    { id: 'ny-10', icon: 'scarf', title: 'Новогодний сыщик', text: 'Пройти 10 зимних дел', target: 10, value: () => nyClosedCount() },
+    { id: 'ny-30', icon: 'bell', title: 'Покоритель зимы', text: 'Пройти все 30 зимних дел', target: 30, value: () => nyClosedCount() },
+  ];
+  const trophyValue = (t) => {
+    let v = 0;
+    try { v = Math.max(0, Math.floor(Number(t.value()) || 0)); } catch (err) { v = 0; }
+    return Math.min(t.target, v);
+  };
+  const trophyUnlocked = (t) => !!(state.trophies && state.trophies[t.id]) || trophyValue(t) >= t.target;
+  function syncTrophies(notify) {
+    if (!state.trophies || typeof state.trophies !== 'object') state.trophies = {};
+    const fresh = [];
+    TROPHY_DEFS.forEach((t) => {
+      if (state.trophies[t.id]) return;
+      if (trophyValue(t) < t.target) return;
+      state.trophies[t.id] = Date.now();
+      fresh.push(t);
+    });
+    if (notify && fresh.length) {
+      const head = fresh.length > 1 ? `Новые награды: «${fresh[0].title}» и ещё ${fresh.length - 1}` : `Новая награда: «${fresh[0].title}»`;
+      toast(head, 'good', { action: { label: 'Награды', onClick: () => { location.hash = '#archive/trophies'; } } });
+    }
+    return fresh;
+  }
   const starsFor = (attempt) => {
     const d = diffCfg();
     const penalty = (attempt.errors || 0) + (attempt.hints || 0);
@@ -3297,6 +3353,38 @@
     });
   }
 
+  function trophyPanelHTML() {
+    const total = TROPHY_DEFS.length;
+    const unlocked = TROPHY_DEFS.filter(trophyUnlocked).length;
+    const percent = total ? Math.round((unlocked / total) * 100) : 0;
+    const cards = TROPHY_DEFS.map((t) => {
+      const on = trophyUnlocked(t);
+      const value = trophyValue(t);
+      const pct = t.target > 1 ? Math.round((value / t.target) * 100) : 0;
+      return `<article class="trophy-card${on ? ' is-on' : ''}">
+        <span class="trophy-medal">${iconSvg(t.icon)}</span>
+        <div class="trophy-content">
+          <div class="trophy-top">
+            <h3>${t.title}</h3>
+            ${on ? `<span class="trophy-chip">${UI.check} получено</span>` : ''}
+          </div>
+          <p>${t.text}</p>
+          ${t.target > 1 ? `<div class="trophy-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${t.target}" aria-valuenow="${value}" aria-label="${t.title}"><span class="trophy-bar"><i style="width:${pct}%"></i></span><span class="trophy-num">${value} / ${t.target}</span></div>` : ''}
+        </div>
+      </article>`;
+    }).join('');
+    return `<div class="section-head"><h2>Награды сыщика</h2><p>Шестнадцать наград открываются сами по мере прохождения: ${unlocked} из ${total} получено. Загляните сюда после закрытого дела или новой победы за Кузю.</p></div>
+      <div class="trophy-hero">
+        <span class="trophy-hero-medal" aria-hidden="true">${iconSvg('cup')}</span>
+        <div class="trophy-hero-body">
+          <b>${unlocked} из ${total} наград</b>
+          <span>${percent}% коллекции сыщика</span>
+          <div class="trophy-hero-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${unlocked}" aria-label="Получено наград"><i style="width:${percent}%"></i></div>
+        </div>
+      </div>
+      <div class="trophy-grid">${cards}</div>`;
+  }
+
   function archiveHTML(tab) {
     const active = ARCHIVE_TABS.some((t) => t.id === tab) ? tab : 'lore';
     const closed = closedCount();
@@ -3361,7 +3449,7 @@
           <div>
             <p class="eyebrow" style="color:#8a6432">Дневник сыщика</p>
             <h1 class="archive-title">Записки о делах</h1>
-            <p class="archive-lead">Семь разделов дневника: находки Кузи, 20 секретов Сеи и Фриды, выводы сыщика по книге, партии в «Кузины расследования», роман в 300 многостраничных рассказах, карточки дел и живой рейтинг сыщиков. Переключайте вкладки — всё, что найдено, собрано и разгадано, остаётся под рукой.</p>
+            <p class="archive-lead">Восемь разделов дневника: находки Кузи, 20 секретов Сеи и Фриды, выводы сыщика по книге, партии в «Кузины расследования», роман в 300 многостраничных рассказах, карточки дел, награды сыщика и живой рейтинг. Переключайте вкладки — всё, что найдено, собрано и разгадано, остаётся под рукой.</p>
           </div>
           <div class="archive-stats">
             ${stats.map((s) => `<div class="archive-stat"><b>${s[0]}</b><span>${s[1]}</span></div>`).join('')}
@@ -3392,6 +3480,7 @@
           ${unlockedForCards.length
             ? `<div class="case-card-grid" data-list="cards" data-shown="${cardsShown}">${cardTiles}</div>${cardsMoreHTML(cardsShown, unlockedForCards.length)}`
             : `<div class="case-card-empty"><span class="case-card-empty-ico">${UI.lock}</span><p><b>Карточек пока нет.</b> Пройдите комнату первого дела — и карточка появится здесь.</p></div>`}`)}
+        ${panel('trophies', 'Награды сыщика', trophyPanelHTML())}
         ${panel('rating', 'Рейтинг сыщиков', `
           <div class="section-head"><h2>Рейтинг сыщиков</h2><p>Живая таблица Telegram-игроков: закрытые дела, звёзды и находки. Сводка хранится в защищённом serverless-хранилище (KV) и привязана к проверенному Telegram ID.</p></div>
           <div class="rating-board" data-rating>${ratingSkeletonHTML()}</div>`)}
@@ -6213,6 +6302,7 @@
     else document.documentElement.classList.toggle('no-fs', !fullscreenAvailable());
     document.body.classList.toggle('sound-on', state.sound);
     if (!location.hash) history.replaceState(null, '', launchHash());
+    syncTrophies(false);
     render();
     updateFsButtons();
     syncTgChrome();
@@ -6238,6 +6328,7 @@
       if ((Number(incoming.ts) || 0) <= (Number(state.ts) || 0)) return false;
       if (myUid) incoming.uid = myUid;
       state = incoming;
+      try { syncTrophies(false); } catch (err) { /* ignore */ }
       try { localStorage.setItem(saveKey(), JSON.stringify(state)); } catch (err) { /* ignore */ }
       return true;
     };
