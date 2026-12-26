@@ -22,12 +22,30 @@ export const DOSSIER_RANKS = [
   { at: 300, title: 'Легенда Петербурга' },
 ];
 
-// id наград из TROPHY_DEFS в game.js.
-export const DOSSIER_TROPHY_IDS = [
-  'first', 'ten', 'fifty', 'hundred', 'all', 'flawless', 'three-stars',
-  'stars-100', 'stars-300', 'secrets-10', 'secrets-50', 'cats-5', 'cats-20',
-  'kuzia-10', 'ny-10', 'ny-30', 'daily-1', 'daily-7', 'quests-10', 'quests-30',
+// Награды из TROPHY_DEFS в game.js: id, тексты, цель и значение прогресса.
+const TROPHY_DEFS = [
+  { id: 'first', title: 'Первое дело', text: 'Закрыть первое дело', target: 1, value: (s) => s.closed },
+  { id: 'ten', title: 'Десять раскрытий', text: 'Закрыть 10 дел', target: 10, value: (s) => s.closed },
+  { id: 'fifty', title: 'Пятьдесят дел', text: 'Закрыть 50 дел', target: 50, value: (s) => s.closed },
+  { id: 'hundred', title: 'Сотня дел', text: 'Закрыть 100 дел', target: 100, value: (s) => s.closed },
+  { id: 'all', title: 'Легенда Петербурга', text: 'Закрыть все 300 дел', target: 300, value: (s) => s.closed },
+  { id: 'flawless', title: 'Без единой ошибки', text: 'Собрать комнату без единого промаха', target: 1, value: (s) => s.flawless },
+  { id: 'three-stars', title: 'Сияние трёх звёзд', text: 'Собрать комнату на три звезды', target: 1, value: (s) => s.threeStars },
+  { id: 'stars-100', title: 'Звёздный сыщик', text: 'Собрать 100 звёзд', target: 100, value: (s) => s.stars },
+  { id: 'stars-300', title: 'Сияющее созвездие', text: 'Собрать 300 звёзд', target: 300, value: (s) => s.stars },
+  { id: 'secrets-10', title: 'Находчивый', text: 'Найти 10 тайников Кузи', target: 10, value: (s) => s.secrets },
+  { id: 'secrets-50', title: 'Хранитель тайн', text: 'Найти 50 тайников Кузи', target: 50, value: (s) => s.secrets },
+  { id: 'cats-5', title: 'Друг Сеи и Фриды', text: 'Открыть 5 кошачьих секретов', target: 5, value: (s) => s.bonuses },
+  { id: 'cats-20', title: 'Кошачий поверенный', text: 'Открыть все 20 секретов Сеи и Фриды', target: 20, value: (s) => s.bonuses },
+  { id: 'kuzia-10', title: 'Кузин талант', text: 'Выиграть 10 партий в «Три в ряд»', target: 10, value: (s) => s.kuziaWins },
+  { id: 'ny-10', title: 'Новогодний сыщик', text: 'Пройти 10 зимних дел', target: 10, value: (s) => s.ny },
+  { id: 'ny-30', title: 'Покоритель зимы', text: 'Пройти все 30 зимних дел', target: 30, value: (s) => s.ny },
+  { id: 'daily-1', title: 'Первый след', text: 'Разгадать загадку дня', target: 1, value: (s) => s.dailySolved },
+  { id: 'daily-7', title: 'Неделя наблюдений', text: 'Разгадать загадки дня 7 дней подряд', target: 7, value: (s) => s.dailyBest },
+  { id: 'quests-10', title: 'Кузин помощник', text: 'Выполнить 10 поручений Кузи', target: 10, value: (s) => s.quests },
+  { id: 'quests-30', title: 'Правая лапа Кузи', text: 'Выполнить 30 поручений Кузи', target: 30, value: (s) => s.quests },
 ];
+export const DOSSIER_TROPHY_IDS = TROPHY_DEFS.map((t) => t.id);
 
 // Пул «Поручений Кузи» из QUEST_POOL в game.js.
 export const DOSSIER_QUEST_POOL = [
@@ -131,6 +149,73 @@ export async function getDailyStatus(uid, now = Date.now()) {
   const row = id ? await kv.get(PROGRESS_PREFIX + id) : null;
   const state = row && isObject(row.state) ? row.state : null;
   return dailyStatus(state, now);
+}
+
+function dailyBestStreak(days) {
+  const nums = Object.keys(days)
+    .filter((k) => isObject(days[k]) && days[k].ok === 1)
+    .map(dayNumber)
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+  let best = 0;
+  let cur = 0;
+  let prev = null;
+  nums.forEach((n) => {
+    cur = prev != null && n === prev + 1 ? cur + 1 : 1;
+    if (cur > best) best = cur;
+    prev = n;
+  });
+  return best;
+}
+
+// Все 20 наград с прогрессом и статусом «получено» (или null/пустое состояние — нули).
+export function trophiesInfo(state, now = Date.now()) {
+  const summary = dossierSummary(state, now);
+  const results = state && isObject(state.results) ? state.results : {};
+  let stars = 0;
+  let flawless = 0;
+  let threeStars = 0;
+  Object.keys(results).forEach((id) => {
+    const r = results[id];
+    if (!isObject(r)) return;
+    stars += Math.max(0, Math.min(3, Math.floor(Number(r.stars)) || 0));
+    if ((Number(r.errors) || 0) === 0) flawless = 1;
+    if ((Number(r.stars) || 0) >= 3) threeStars = 1;
+  });
+  const days = state && state.daily && isObject(state.daily.days) ? state.daily.days : {};
+  const stats = {
+    closed: summary.closed,
+    stars,
+    flawless,
+    threeStars,
+    secrets: summary.secrets,
+    bonuses: summary.bonuses,
+    kuziaWins: summary.kuziaWins,
+    ny: summary.ny,
+    dailySolved: summary.dailySolved,
+    dailyBest: dailyBestStreak(days),
+    quests: summary.quests,
+  };
+  const bag = state && isObject(state.trophies) ? state.trophies : {};
+  const items = TROPHY_DEFS.map((t) => {
+    let raw = 0;
+    try {
+      raw = Math.max(0, Math.floor(Number(t.value(stats)) || 0));
+    } catch (err) {
+      raw = 0;
+    }
+    const value = Math.min(t.target, raw);
+    return { id: t.id, title: t.title, text: t.text, target: t.target, value, earned: !!bag[t.id] || value >= t.target };
+  });
+  const earned = items.filter((it) => it.earned).length;
+  return { items, earned, total: items.length, percent: items.length ? Math.round((earned / items.length) * 100) : 0 };
+}
+
+export async function getTrophies(uid, now = Date.now()) {
+  const id = uid == null ? '' : String(uid);
+  const row = id ? await kv.get(PROGRESS_PREFIX + id) : null;
+  const state = row && isObject(row.state) ? row.state : null;
+  return trophiesInfo(state, now);
 }
 
 // Сегодняшние поручения Кузи: 3 из 4 по дню МСК, прогресс из state.quests.days[<дата>].

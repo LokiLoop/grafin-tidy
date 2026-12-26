@@ -3262,6 +3262,7 @@ html.low-fx .nav-link:active, html.low-fx .brand:active, html.low-fx .sound-btn:
 }
 
 /* ── Награды сыщика ── */
+.trophy-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 13px; }
 .trophy-hero {
   display: flex; align-items: center; gap: 14px; margin-bottom: 14px; padding: 14px 16px; border-radius: 16px;
   background: linear-gradient(135deg, rgba(255, 250, 240, .96), rgba(244, 230, 202, .92));

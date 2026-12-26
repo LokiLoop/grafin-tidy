@@ -1,6 +1,6 @@
 import { api } from 'sdk';
 import { displayName, getLeaderboard } from '../lib/players.js';
-import { getDossier, getQuests, getDailyStatus } from '../lib/dossier.js';
+import { getDossier, getQuests, getDailyStatus, getTrophies } from '../lib/dossier.js';
 import { CASES_TOTAL, searchCases, getCases, getCase } from '../lib/cases.js';
 import { getReminder, enableReminder, disableReminder } from '../lib/reminders.js';
 
@@ -26,6 +26,7 @@ const TEXT_HELP = [
   '• Прогресс привязан к вашему Telegram ID, хранится в облаке Telegram и в защищённом serverless-хранилище.',
   '• /rating — живой рейтинг сыщиков: дела, звёзды и находки; /week — рейтинг за неделю. Таблица также есть в дневнике.',
   '• /dossier — личное досье сыщика: звание, дела, звёзды, находки Кузи, серия «Следа дня», печати «Поручений Кузи», награды и место в рейтинге. Оно же — вкладка «Досье сыщика» в дневнике.',
+  '• /trophies — все 20 наград сыщика: какие уже получены и сколько осталось до следующих. Коллекция — во вкладке «Награды сыщика».',
   '• /cases — папка дел: сколько закрыто, что ждёт Кузю и какое дело следующее. /case 42 или /case мастерская — карточка дела и поиск по названию, теме и категориям.',
   '• /remind on и /remind off — включить или выключить утреннее напоминание о «Следе дня» в 9:00 по Москве. Без слов — показать, включены ли напоминания.',
 ].join('\n');
@@ -140,6 +141,9 @@ function dossierKeyboard(info) {
     ],
   };
 }
+const TROPHIES_KEYBOARD = {
+  inline_keyboard: [[{ text: 'Открыть награды', web_app: { url: APP_URL + '#archive/trophies' } }]],
+};
 // Текст тот же, что и в игре; без места в рейтинге — простое приглашение.
 function ratingShareUrl(data) {
   const weekly = data.scope === 'week';
@@ -188,6 +192,7 @@ const TEXT_DOSSIER_EMPTY = [
 ].join('\n');
 
 const TEXT_DOSSIER_ERROR = 'Досье временно недоступно. Попробуйте чуть позже или откройте игру.';
+const TEXT_TROPHIES_ERROR = 'Награды временно недоступны. Попробуйте чуть позже или откройте игру.';
 const TEXT_QUESTS_ERROR = 'Поручения Кузи временно недоступны. Попробуйте чуть позже или откройте игру.';
 const TEXT_CASES_ERROR = 'Дела временно недоступны. Попробуйте чуть позже или откройте игру.';
 const TEXT_CASE_USAGE = [
@@ -379,6 +384,22 @@ function dossierText(info, name, all, week) {
   return lines.join('\n');
 }
 
+function trophiesText(info, name) {
+  const lines = [
+    `🏆 Награды сыщика · ${name}`,
+    '',
+    `Получено ${info.earned} из ${info.total} наград · ${info.percent}% коллекции.`,
+    '',
+  ];
+  info.items.forEach((t) => {
+    if (t.earned) lines.push(`✅ ${t.title} — ${t.text}`);
+    else if (t.target > 1) lines.push(`▫️ ${t.title} — ${t.text} (${t.value}/${t.target})`);
+    else lines.push(`▫️ ${t.title} — ${t.text}`);
+  });
+  lines.push('', 'Награды открываются сами, когда условие выполнено. Открыть коллекцию в игре — кнопка ниже.');
+  return lines.join('\n');
+}
+
 function plural(n, one, few, many) {
   const m10 = n % 10;
   const m100 = n % 100;
@@ -505,6 +526,25 @@ export default async function (message) {
       chat_id: chatId,
       text: questsText(info, displayName(from)),
       reply_markup: QUESTS_KEYBOARD,
+      disable_web_page_preview: true,
+    });
+    return;
+  }
+  if (/^\/trophies(@\w+)?(\s|$)/.test(text) || startPayload === 'trophies') {
+    const from = message.from || {};
+    const uid = from.id != null ? String(from.id) : '';
+    let info;
+    try {
+      info = await getTrophies(uid);
+    } catch (err) {
+      console.error(err);
+      await api.sendMessage({ chat_id: chatId, text: TEXT_TROPHIES_ERROR, reply_markup: KEYBOARD, disable_web_page_preview: true });
+      return;
+    }
+    await api.sendMessage({
+      chat_id: chatId,
+      text: trophiesText(info, displayName(from)),
+      reply_markup: TROPHIES_KEYBOARD,
       disable_web_page_preview: true,
     });
     return;

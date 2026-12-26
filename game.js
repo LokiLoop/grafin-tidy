@@ -3679,6 +3679,9 @@
       </article>`;
     }).join('');
     return `<div class="section-head"><h2>Награды сыщика</h2><p>Награды открываются сами по мере прохождения: ${unlocked} из ${total} получено. Загляните сюда после закрытого дела, новой победы за Кузю или разгаданного следа дня.</p></div>
+      <div class="trophy-tools">
+        <a class="btn btn-sm btn-ghost trophy-bot-link" href="https://t.me/Averin_Game_bot?start=trophies" target="_blank" rel="noopener">${UI.bot || ''}<span>Награды в боте</span></a>
+      </div>
       <div class="trophy-hero">
         <span class="trophy-hero-medal" aria-hidden="true">${iconSvg('cup')}</span>
         <div class="trophy-hero-body">
