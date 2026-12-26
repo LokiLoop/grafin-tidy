@@ -140,6 +140,8 @@ export async function getLeaderboard(uid, scope = 'all') {
   let lastWeek = null;
   if (weekly) {
     lastRows.sort((a, b) => (b.closed - a.closed) || (b.stars - a.stars) || (b.ts - a.ts));
+    const lwIdx = uid ? lastRows.findIndex((r) => r.uid === String(uid)) : -1;
+    const lwMe = lwIdx >= 0 ? lastRows[lwIdx] : null;
     lastWeek = {
       start: lastStart,
       players: lastRows.length,
@@ -148,6 +150,7 @@ export async function getLeaderboard(uid, scope = 'all') {
       top: lastRows.slice(0, 3).map((r, i) => ({
         rank: i + 1, name: r.name, closed: r.closed, stars: r.stars, me: !!uid && r.uid === String(uid),
       })),
+      me: lwMe ? { rank: lwIdx + 1, name: lwMe.name, closed: lwMe.closed, stars: lwMe.stars, me: true } : null,
     };
   }
   return { scope: weekly ? 'week' : 'all', weekStart: start, top, me, players: rows.length, totalClosed, totalStars, lastWeek, updatedAt: Date.now() };

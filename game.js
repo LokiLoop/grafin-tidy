@@ -3135,34 +3135,50 @@
     </div>`;
   }
 
-  // Итоги прошлой недели: победитель, число участников и место игрока в топе.
+  // Итоги прошлой недели: топ-3, число участников и результат игрока.
   function ratingLastWeekHTML(lw) {
     const range = weekRangeLabel(lw.start);
     const head = `<div class="rating-last-head"><b>Итоги прошлой недели</b>${range ? `<span>${range}</span>` : ''}</div>`;
     const players = Math.max(0, Math.floor(Number(lw.players)) || 0);
-    const top = Array.isArray(lw.top) ? lw.top : [];
+    const top = Array.isArray(lw.top) ? lw.top.filter((r) => r && typeof r === 'object').slice(0, 3) : [];
     if (!players || !top.length) {
       return `<div class="rating-last-week is-empty">${head}<p class="rating-last-empty">На прошлой неделе никто не закрыл ни одного дела.</p></div>`;
     }
-    const win = top[0] || {};
-    const raw = String(win.name || 'Сыщик');
-    const name = escHtml(raw);
-    const myRank = top.reduce((r, row) => (row && row.me && !r ? Number(row.rank) || 0 : r), 0);
-    const closed = Math.max(0, Math.floor(Number(win.closed)) || 0);
-    const stars = Math.max(0, Math.floor(Number(win.stars)) || 0);
-    const others = Math.max(0, players - 1);
-    const parts = [closed + ' ' + pluralWord(closed, 'дело', 'дела', 'дел'), stars + ' ' + pluralWord(stars, 'звезда', 'звезды', 'звёзд')];
-    if (others > 0) parts.push('ещё ' + others + ' ' + pluralWord(others, 'сыщик', 'сыщика', 'сыщиков'));
-    if (myRank > 1) parts.push('вы на ' + myRank + '-м месте');
+    const lwMe = lw.me && typeof lw.me === 'object' ? lw.me : null;
+    const myRank = lwMe ? Math.max(0, Math.floor(Number(lwMe.rank)) || 0) : 0;
+    const deals = (n) => `${n} ${pluralWord(n, 'дело', 'дела', 'дел')}`;
+    const stars = (n) => `${n} ${pluralWord(n, 'звезда', 'звезды', 'звёзд')}`;
+    const rows = top.map((row, i) => {
+      const rank = i + 1;
+      const raw = String(row.name || 'Сыщик');
+      const name = escHtml(raw);
+      const isMe = !!row.me || myRank === rank;
+      const closed = Math.max(0, Math.floor(Number(row.closed)) || 0);
+      const starsN = Math.max(0, Math.floor(Number(row.stars)) || 0);
+      const medal = rank === 1 ? (UI.crown || '★') : '№ ' + rank;
+      return `<li class="rating-last-row${rank === 1 ? ' is-winner' : ''}${isMe ? ' is-me' : ''}">
+        <span class="rating-last-medal" aria-label="Место ${rank}">${medal}</span>
+        <div class="rating-last-body">
+          <b title="${name}">${name}${isMe ? '<em>вы</em>' : ''}</b>
+          <span>${deals(closed)} · ${stars(starsN)}</span>
+        </div>
+      </li>`;
+    }).join('');
+    const parts = [];
+    const others = Math.max(0, players - top.length);
+    if (others > 0) parts.push(`ещё ${others} ${pluralWord(others, 'сыщик', 'сыщика', 'сыщиков')}`);
+    if (myRank > top.length) {
+      const mc = Math.max(0, Math.floor(Number(lwMe && lwMe.closed)) || 0);
+      const ms = Math.max(0, Math.floor(Number(lwMe && lwMe.stars)) || 0);
+      parts.push(`вы на ${myRank}-м месте — ${deals(mc)} · ${stars(ms)}`);
+    }
+    const foot = parts.length
+      ? `<p class="rating-last-foot">${parts.map((part, i) => `${i ? ' · ' : ''}<span>${part}</span>`).join('')}</p>`
+      : '';
     return `<div class="rating-last-week">
       ${head}
-      <div class="rating-last-winner">
-        <span class="rating-last-medal" aria-label="Победитель прошлой недели">${UI.crown || '★'}</span>
-        <div class="rating-last-body">
-          <b title="${name}">${name}${myRank === 1 ? '<em>вы</em>' : ''}</b>
-          <span class="rating-last-parts">${parts.map((part, i) => `${i ? ' · ' : ''}<span>${part}</span>`).join('')}</span>
-        </div>
-      </div>
+      <ol class="rating-last-list">${rows}</ol>
+      ${foot}
     </div>`;
   }
 

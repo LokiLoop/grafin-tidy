@@ -64,6 +64,8 @@ function ratingText(data) {
   if (weekly && data.lastWeek && data.lastWeek.players > 0 && data.lastWeek.top && data.lastWeek.top[0]) {
     const lw = data.lastWeek.top[0];
     lines.push('', `Победитель прошлой недели: ${lw.name} — ${deals(lw.closed)} · ${stars(lw.stars)}`);
+    const myLast = data.lastWeek.me;
+    if (myLast && myLast.rank > 1) lines.push(`На прошлой неделе вы были ${myLast.rank}-м — ${deals(myLast.closed)} · ${stars(myLast.stars)}`);
   }
   lines.push('', weekly
     ? 'Неделя считается с понедельника по московскому времени. Открыть игру и посмотреть весь рейтинг — кнопка ниже.'
