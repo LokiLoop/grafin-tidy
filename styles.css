@@ -3611,6 +3611,8 @@ html.low-fx .daily-stat-bar i { transition: none; }
 .quests-stamps-body b { font-family: var(--display); font-size: 22px; font-weight: 700; line-height: 1; color: #7c2635; font-variant-numeric: tabular-nums; }
 .quests-stamps-body span { font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #8a7660; }
 .quests-stamps em { flex: 1 1 100%; font-style: normal; font-size: 10.5px; line-height: 1.35; color: #9a7b52; }
+.quests-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.quests-tools .btn { min-height: 36px; }
 .quests-list { display: flex; flex-direction: column; gap: 8px; }
 .quest-row {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px 12px; min-width: 0;

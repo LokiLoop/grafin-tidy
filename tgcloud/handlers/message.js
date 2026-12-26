@@ -184,11 +184,26 @@ function ratingKeyboard(data) {
   };
 }
 
-const QUESTS_KEYBOARD = {
-  inline_keyboard: [[
-    { text: 'Открыть поручения', web_app: { url: APP_URL + '#archive/dossier' } },
-  ]],
-};
+// Текст и ссылка те же, что у кнопки «Поделиться поручениями» в игре.
+function questsShareText(info) {
+  const lines = ['Поручения Кузи в «Граф Аверин · Уютные дела»', ''];
+  info.items.forEach((q) => {
+    if (q.claimed) lines.push(`• ✅ ${q.title} — получено`);
+    else if (q.ready) lines.push(`• 🎁 ${q.title} — выполнено, заберите печать в игре`);
+    else lines.push(`• ◻️ ${q.title} — ${q.count} / ${q.target}`);
+  });
+  lines.push('', `Печатей Кузи: ${info.claimed} · сегодня получено ${info.claimedToday} из ${info.items.length}.`, 'Присоединяйтесь к расследованиям!');
+  return lines.join('\n');
+}
+
+function questsKeyboard(info) {
+  return {
+    inline_keyboard: [
+      [{ text: 'Открыть поручения', web_app: { url: APP_URL + '#archive/dossier' } }],
+      [{ text: 'Поделиться поручениями', url: shareUrl('https://t.me/Averin_Game_bot?startapp=quests', questsShareText(info)) }],
+    ],
+  };
+}
 const ALL_CASES_KEYBOARD = {
   inline_keyboard: [[{ text: 'Все дела', web_app: { url: APP_URL + '#cases' } }]],
 };
@@ -542,7 +557,7 @@ export default async function (message) {
     await api.sendMessage({
       chat_id: chatId,
       text: questsText(info, displayName(from)),
-      reply_markup: QUESTS_KEYBOARD,
+      reply_markup: questsKeyboard(info),
       disable_web_page_preview: true,
     });
     return;

@@ -1053,6 +1053,7 @@
   }
 
   let pendingRatingScope = '';
+  let pendingQuestsFocus = false;
 
   function startParamRoute() {
     const t = tgApp();
@@ -1081,6 +1082,7 @@
       if (level) { casesQuery = '№ ' + level.id; return '#cases'; }
     }
     if (raw === 'dossier') return '#archive/dossier';
+    if (raw === 'quests') { pendingQuestsFocus = true; return '#archive/dossier'; }
     if (raw === 'daily') return '#archive/daily';
     if (raw === 'trophies') return '#archive/trophies';
     if (raw === 'rating' || raw === 'rating_week') {
@@ -4083,6 +4085,30 @@
     window.open(url, '_blank', 'noopener');
   }
 
+  function shareQuests() {
+    const today = questsToday();
+    const items = today.active.map((q) => {
+      const have = Math.min(q.target, questCount(today.key, q.id));
+      const claimed = questIsClaimed(today.key, q.id);
+      return { ...q, have, claimed, ready: !claimed && have >= q.target };
+    });
+    const lines = ['Поручения Кузи в «Граф Аверин · Уютные дела»', ''];
+    items.forEach((q) => {
+      if (q.claimed) lines.push(`• ✅ ${q.title} — получено`);
+      else if (q.ready) lines.push(`• 🎁 ${q.title} — выполнено, заберите печать в игре`);
+      else lines.push(`• ◻️ ${q.title} — ${q.have} / ${q.target}`);
+    });
+    lines.push('', `Печатей Кузи: ${questsClaimed()} · сегодня получено ${items.filter((q) => q.claimed).length} из ${items.length}.`, 'Присоединяйтесь к расследованиям!');
+    const link = 'https://t.me/Averin_Game_bot?startapp=quests';
+    const url = 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(lines.join('\n'));
+    const t = tgApp();
+    try {
+      if (t && typeof t.openTelegramLink === 'function') { t.openTelegramLink(url); return; }
+      if (t && typeof t.openLink === 'function') { t.openLink(url); return; }
+    } catch (err) { /* ignore */ }
+    window.open(url, '_blank', 'noopener');
+  }
+
   function shareTrophies() {
     const total = TROPHY_DEFS.length;
     const unlocked = TROPHY_DEFS.filter(trophyUnlocked).length;
@@ -4292,6 +4318,10 @@
           <div class="quests-stamps-body"><b>${total}</b><span>${pluralWord(total, 'печать', 'печати', 'печатей')} Кузи</span></div>
           <em>${escHtml(questTrophyHint(total))}</em>
         </div>
+      </div>
+      <div class="quests-tools">
+        <button class="btn btn-sm btn-ghost quests-share" type="button" data-action="share-quests">${UI.share || ''}<span>Поделиться поручениями</span></button>
+        <a class="btn btn-sm btn-ghost quests-bot-link" href="https://t.me/Averin_Game_bot?start=quests" target="_blank" rel="noopener">${UI.bot || ''}<span>Поручения в боте</span></a>
       </div>
       <div class="quests-list">${rows}</div>`;
   }
@@ -4770,6 +4800,15 @@
     const nl = tabNav.getBoundingClientRect().left;
     const bl = activeTab.getBoundingClientRect().left;
     tabNav.scrollLeft += (bl - nl) - (tabNav.clientWidth - activeTab.offsetWidth) / 2;
+  }
+
+  function scrollToQuestsCard() {
+    const main = document.getElementById('main');
+    const card = document.querySelector('#arch-panel-dossier .quests-card');
+    if (!main || !card || card.offsetParent === null) return;
+    const top = card.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop;
+    const max = Math.max(0, main.scrollHeight - main.clientHeight);
+    main.scrollTop = Math.max(0, Math.min(max, top - 12));
   }
 
   function openArchiveTab(tab) {
@@ -7004,6 +7043,7 @@
       }
       case 'share-rating': sfx.click(); shareRating(); break;
       case 'share-case': sfx.click(); shareCase(actEl.dataset.level); break;
+      case 'share-quests': sfx.click(); shareQuests(); break;
       case 'share-trophies': sfx.click(); shareTrophies(); break;
       case 'share-dossier': sfx.click(); shareDossier(); break;
       case 'share-daily': sfx.click(); shareDaily(); break;
@@ -7352,7 +7392,13 @@
       setupLists();
       centerActiveArchiveTab();
       if (route.tab === 'daily') loadDailyRemote(false);
-      if (route.tab === 'dossier') loadDossierRemote(false);
+      if (route.tab === 'dossier') {
+        loadDossierRemote(false);
+        if (pendingQuestsFocus) {
+          pendingQuestsFocus = false;
+          requestAnimationFrame(() => requestAnimationFrame(scrollToQuestsCard));
+        }
+      }
     } else {
       currentRoute = { name: 'home' };
       if (location.hash !== '#home') history.replaceState(null, '', '#home');
