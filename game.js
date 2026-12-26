@@ -1076,6 +1076,7 @@
     }
     if (raw === 'cases' || raw === 'archive') return '#' + raw;
     if (raw === 'dossier') return '#archive/dossier';
+    if (raw === 'daily') return '#archive/daily';
     if (raw === 'rating' || raw === 'rating_week') {
       pendingRatingScope = raw === 'rating_week' ? 'week' : 'all';
       return '#archive/rating';
@@ -3734,6 +3735,9 @@
       </div>
       <p class="daily-why">${escHtml(r.why)}</p>
       ${dailyStatsHTML(info, r)}
+      <div class="daily-result-actions">
+        <button class="btn btn-sm btn-ghost daily-share" type="button" data-action="share-daily">${UI.share || ''}<span>Поделиться следом</span></button>
+      </div>
     </div>`;
   }
 
@@ -3904,6 +3908,37 @@
     repaintDaily();
     if (!tgServerless()) return;
     submitDailyAnswer(info, choice);
+  }
+
+  function dailyShareText(info, entry) {
+    const ok = entry && entry.ok === 1;
+    const current = dailyCurrentStreak(info.key, info.n);
+    const grid = Array.from({ length: 7 }, (_, i) => {
+      const e = dailyEntry(dateKeyFromDayNumber(info.n - 6 + i));
+      return e ? (e.ok === 1 ? '🟩' : '🟥') : '⬜';
+    }).join('');
+    const lines = [
+      '«След дня» в «Граф Аверин · Уютные дела»',
+      ok ? 'Сегодня разгадано ✅' : 'Сегодня не угадано ❌',
+      `${grid} — последние 7 дней`,
+    ];
+    if (current > 0) lines.push(`Серия: ${current} ${pluralWord(current, 'день', 'дня', 'дней')} подряд.`);
+    lines.push('Попробуйте разгадать сегодняшний след!');
+    return lines.join('\n');
+  }
+
+  function shareDaily() {
+    const info = dailyToday();
+    const entry = info.riddle ? dailyEntry(info.key) : null;
+    if (!entry) return;
+    const link = 'https://t.me/Averin_Game_bot?startapp=daily';
+    const url = 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(dailyShareText(info, entry));
+    const t = tgApp();
+    try {
+      if (t && typeof t.openTelegramLink === 'function') { t.openTelegramLink(url); return; }
+      if (t && typeof t.openLink === 'function') { t.openLink(url); return; }
+    } catch (err) { /* ignore */ }
+    window.open(url, '_blank', 'noopener');
   }
 
   // ── «Досье сыщика»: звание, прогресс, живые места в рейтинге и награды ──
@@ -6925,6 +6960,7 @@
       }
       case 'share-rating': sfx.click(); shareRating(); break;
       case 'share-dossier': sfx.click(); shareDossier(); break;
+      case 'share-daily': sfx.click(); shareDaily(); break;
       case 'refresh-dossier': sfx.click(); loadDossierRemote(true); break;
       case 'quest-claim': claimQuest(actEl.dataset.id); break;
       case 'chronicle-day': sfx.click(); selectChronicleDay(actEl.dataset.day); break;

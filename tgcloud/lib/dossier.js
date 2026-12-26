@@ -104,6 +104,22 @@ export function dailyInfo(state, now = Date.now()) {
   return { solved, streak };
 }
 
+// Для /daily: ответил ли пользователь сегодня, верно ли и какая серия.
+export function dailyStatus(state, now = Date.now()) {
+  const days = state && state.daily && isObject(state.daily.days) ? state.daily.days : {};
+  const entry = days[mskDateKey(now)];
+  const answered = isObject(entry);
+  const info = dailyInfo(state, now);
+  return { answered, ok: answered && entry.ok === 1, solved: info.solved, streak: info.streak };
+}
+
+export async function getDailyStatus(uid, now = Date.now()) {
+  const id = uid == null ? '' : String(uid);
+  const row = id ? await kv.get(PROGRESS_PREFIX + id) : null;
+  const state = row && isObject(row.state) ? row.state : null;
+  return dailyStatus(state, now);
+}
+
 // Сегодняшние поручения Кузи: 3 из 4 по дню МСК, прогресс из state.quests.days[<дата>].
 export function questsInfo(state, now = Date.now()) {
   const key = mskDateKey(now);

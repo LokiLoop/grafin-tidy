@@ -1,6 +1,6 @@
 import { api } from 'sdk';
 import { displayName, getLeaderboard } from '../lib/players.js';
-import { getDossier, getQuests } from '../lib/dossier.js';
+import { getDossier, getQuests, getDailyStatus } from '../lib/dossier.js';
 import { CASES_TOTAL, searchCases, getCases, getCase } from '../lib/cases.js';
 import { getReminder, enableReminder, disableReminder } from '../lib/reminders.js';
 
@@ -73,13 +73,24 @@ const TEXT_REMIND_USAGE = [
 ].join('\n');
 const TEXT_REMIND_ERROR = 'Напоминания временно недоступны. Попробуйте чуть позже или откройте игру.';
 
-const TEXT_DAILY = [
-  'След дня — «Граф Аверин · Уютные дела»',
-  '',
-  'Кузя оставил на столе короткую загадку на внимание и логику. Одна попытка, разбор после ответа и общая статистика сыщиков. Верные ответы подряд собирают серию наблюдений и награды.',
-  '',
-  'Сегодняшний след ждёт в игре — кнопка ниже.',
-].join('\n');
+const TEXT_DAILY_LEAD = 'След дня — «Граф Аверин · Уютные дела»';
+const TEXT_DAILY_ABOUT = 'Кузя оставил на столе короткую загадку на внимание и логику. Одна попытка, разбор после ответа и общая статистика сыщиков. Верные ответы подряд собирают серию наблюдений и награды.';
+const TEXT_DAILY_TAIL = 'Сегодняшний след ждёт в игре — кнопка ниже.';
+
+function dailyText(status, name) {
+  const lines = [TEXT_DAILY_LEAD, '', TEXT_DAILY_ABOUT];
+  if (status) {
+    const who = name ? `${name}, ` : '';
+    const today = !status.answered ? 'сегодняшний след ещё ждёт ответа'
+      : status.ok ? 'сегодняшний след разгадан ✅' : 'сегодняшний след не разгадан ❌';
+    let line = `${who}${today}`;
+    if (status.streak > 0) line += ` · серия ${status.streak} ${plural(status.streak, 'день', 'дня', 'дней')}`;
+    lines.push('', line + '.');
+    if (status.solved > 0) lines.push(`Всего разгадано: ${status.solved} ${plural(status.solved, 'след', 'следа', 'следов')}.`);
+  }
+  lines.push('', TEXT_DAILY_TAIL);
+  return lines.join('\n');
+}
 
 const KEYBOARD = {
   inline_keyboard: [[{ text: 'Открыть игру', web_app: { url: APP_URL } }]],
@@ -404,7 +415,17 @@ export default async function (message) {
     return;
   }
   if (/^\/daily(@\w+)?(\s|$)/.test(text)) {
-    await api.sendMessage({ chat_id: chatId, text: TEXT_DAILY, reply_markup: DAILY_KEYBOARD, disable_web_page_preview: true });
+    const from = message.from || {};
+    const uid = from.id != null ? String(from.id) : '';
+    let status = null;
+    if (uid) {
+      try {
+        status = await getDailyStatus(uid);
+      } catch (err) {
+        console.error(err);
+      }
+    }
+    await api.sendMessage({ chat_id: chatId, text: dailyText(status, displayName(from)), reply_markup: DAILY_KEYBOARD, disable_web_page_preview: true });
     return;
   }
   if (/^\/quests(@\w+)?(\s|$)/.test(text) || startPayload === 'quests') {

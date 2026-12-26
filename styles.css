@@ -3418,6 +3418,9 @@ html.low-fx .trophy-card:hover { transform: none; box-shadow: none; }
 .daily-stat-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, rgba(164, 122, 70, .6), rgba(140, 100, 55, .48)); transition: width .45s var(--ease-out, ease); }
 .daily-stat-row.is-correct .daily-stat-bar i { background: linear-gradient(90deg, #5d9c7f, #2f6a54); }
 .daily-stats-note { margin: 12px 0 0; font-size: 11.5px; line-height: 1.45; color: #806c57; }
+.daily-result-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.daily-share { max-width: 100%; }
+.daily-share svg { width: 14px; height: 14px; }
 .daily-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .daily-streak-card {
   padding: 16px; border-radius: 16px; background: linear-gradient(160deg, #fcf6ea, #efe1c8);
