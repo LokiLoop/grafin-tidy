@@ -123,24 +123,80 @@
   const DIFFICULTIES = {
     easy: {
       id: 'easy', name: 'Уютная', tag: 'Легко',
-      desc: '16 предметов в 4 коробках, 5 подсказок. «Три в ряд»: 6×6, 4 фишки, 26 ходов, 2 нюха.',
+      desc: '16 предметов в 4 коробках, 5 подсказок. «Три в ряд»: 6×6, 4 фишки, 22 хода, 2 нюха.',
       item: 1.12, hints: 5, three: 2, two: 5, items: 16, extraBox: 0,
-      kz: { board: 6, types: 4, moves: 26, targetMul: 0.8, clueDelta: -1, nose: 2 },
+      kz: { board: 6, types: 4, moves: 22, targetMul: 0.7, clueDelta: -1, nose: 2 },
     },
     normal: {
       id: 'normal', name: 'Сыщик', tag: 'Средне',
-      desc: '36 предметов, 4 коробки и временная коробка для 5 вещей, 3 подсказки. «Три в ряд»: 6×6, 5 фишек, 20 ходов.',
+      desc: '36 предметов, 4 коробки и временная коробка для 5 вещей, 3 подсказки. «Три в ряд»: 6×6, 5 фишек, 17 ходов.',
       item: 1, hints: 3, three: 1, two: 4, items: 36, extraBox: 5,
-      kz: { board: 6, types: 5, moves: 20, targetMul: 1, clueDelta: 0, nose: 1 },
+      kz: { board: 6, types: 5, moves: 17, targetMul: 1, clueDelta: 0, nose: 1 },
     },
     hard: {
       id: 'hard', name: 'Туман', tag: 'Сложно',
-      desc: '72 уникальных предмета, 4 коробки и временная коробка для 5 вещей, 2 подсказки. «Три в ряд»: 7×7, 6 фишек, 18 ходов.',
+      desc: '72 уникальных предмета, 4 коробки и временная коробка для 5 вещей, 2 подсказки. «Три в ряд»: 7×7, 6 фишек, 15 ходов.',
       item: 0.88, hints: 2, three: 0, two: 2, items: 72, extraBox: 5,
-      kz: { board: 7, types: 6, moves: 18, targetMul: 1.35, clueDelta: 1, nose: 1 },
+      kz: { board: 7, types: 6, moves: 15, targetMul: 1, clueDelta: 1, nose: 1 },
     },
   };
   const diffCfg = () => DIFFICULTIES[state.difficulty] || DIFFICULTIES.normal;
+
+  /* ─────────────── Главы расследования: 10 глав по 30 дел ─────────────── */
+  const CHAPTERS = [
+    {
+      n: 1, roman: 'I', title: 'Утро на Фонтанке', seal: 'Печать Фонтанки',
+      letter: 'Доброе утро, юный сыщик. Фонтанка просыпается раньше города: чайник свистит, Кузя потягивается, а на столе уже лежит первое дело. Начните с малого — внимательность важнее спешки.',
+      kuzia: 'Я проверил все коробки. Две. Ну, почти проверил.',
+    },
+    {
+      n: 2, roman: 'II', title: 'Тени Летнего сада', seal: 'Печать Летнего сада',
+      letter: 'Летний сад прячет тени за мраморными статуями. Не всякая тень — преступление, но каждая стоит взгляда. Ищите то, что выбивается из узора.',
+      kuzia: 'Там пахнет сыростью и приключениями. И немного воробьями.',
+    },
+    {
+      n: 3, roman: 'III', title: 'Тайны Невского проспекта', seal: 'Печать Невского',
+      letter: 'Невский шумит, торгуется и спешит. В этом потоке легко потерять и вещь, и мысль. Запоминайте детали: проспект сам подскажет, где спрятано лишнее.',
+      kuzia: 'Сколько вывесок! Я чуть не заблудился между булочной и булочной.',
+    },
+    {
+      n: 4, roman: 'IV', title: 'Полночь на Мойке', seal: 'Печать Мойки',
+      letter: 'На Мойке время будто замедляется, и ночью здесь слышно больше, чем днём. Самое запутанное дело раскрывается, если не бояться темноты.',
+      kuzia: 'Я не боюсь темноты. Я просто громко мяукаю в её сторону.',
+    },
+    {
+      n: 5, roman: 'V', title: 'Письма с Васильевского острова', seal: 'Печать Васильевского острова',
+      letter: 'С Васильевского острова приходят письма, которые хранят больше секретов, чем строчки на бумаге. Учитесь читать между строк — и смотреть по сторонам.',
+      kuzia: 'Письма пахнут чернилами. И, кажется, котлетами.',
+    },
+    {
+      n: 6, roman: 'VI', title: 'Туманы Петроградской стороны', seal: 'Печать Петроградской стороны',
+      letter: 'Туман на Петроградской стороне скрывает дома, но не скрывает порядка. Если сомневаетесь — вернитесь к началу и посмотрите ещё раз.',
+      kuzia: 'В туман я выхожу только по важным делам. И за рыбой.',
+    },
+    {
+      n: 7, roman: 'VII', title: 'Огни Кронштадта', seal: 'Печать Кронштадта',
+      letter: 'В Кронштадте огни маяков указывают путь кораблям, а внимательному сыщику — дорогу к разгадке. Держите курс и не отпускайте мелочей.',
+      kuzia: 'Море! Ветер! Я гордый морской кот. Почти.',
+    },
+    {
+      n: 8, roman: 'VIII', title: 'Легенды старого Петербурга', seal: 'Печать старых легенд',
+      letter: 'Старый город помнит то, о чём молчат архивы. Легенды — не выдумка, а подсказка для тех, кто умеет слушать.',
+      kuzia: 'Тут даже мыши рассказывают истории. Я слушаю, но с осторожностью.',
+    },
+    {
+      n: 9, roman: 'IX', title: 'Сумерки над Пустошью', seal: 'Печать Пустоши',
+      letter: 'За городом, где тени удлиняются, а звук уходит в траву, проверяется настоящий сыщик. Будьте собранны: в сумерках решает каждая деталь.',
+      kuzia: 'Пустошь — это место без дивана. Я взял с собой валерьянку.',
+    },
+    {
+      n: 10, roman: 'X', title: 'Последнее дело графа', seal: 'Печать графа Аверина',
+      letter: 'Это последнее дело в нашей папке, но не последнее в вашей практике. Спасибо, что дошли со мной до конца. Теперь ваш черёд вести расследование.',
+      kuzia: 'Я всегда знал, что вы справитесь. Даже когда делал вид, что сплю.',
+    },
+  ];
+  const CHAPTER_SIZE = 30;
+  CHAPTERS.forEach((ch) => { ch.from = (ch.n - 1) * CHAPTER_SIZE + 1; ch.to = ch.n * CHAPTER_SIZE; });
 
   /* ─────────────── Комнаты по сложности: 16 / 36 / 72 предмета ─────────────── */
 
@@ -1053,6 +1109,7 @@
   }
 
   let pendingRatingScope = '';
+  let pendingRef = '';
   let pendingQuestsFocus = false;
 
   function startParamRoute() {
@@ -1065,6 +1122,8 @@
       }
     } catch (err) { /* ignore */ }
     if (!raw) return '';
+    const mr = /^ref_(\d{1,20})$/.exec(raw);
+    if (mr) { pendingRef = mr[1]; return ''; }
     const m = /^play_(\d+)$/.exec(raw);
     if (m) {
       const level = LEVEL_BY_ID.get(parseInt(m[1], 10));
@@ -1085,8 +1144,8 @@
     if (raw === 'quests') { pendingQuestsFocus = true; return '#archive/dossier'; }
     if (raw === 'daily') return '#archive/daily';
     if (raw === 'trophies') return '#archive/trophies';
-    if (raw === 'rating' || raw === 'rating_week') {
-      pendingRatingScope = raw === 'rating_week' ? 'week' : 'all';
+    if (raw === 'rating' || raw === 'rating_week' || raw === 'rating_friends') {
+      pendingRatingScope = raw === 'rating_week' ? 'week' : raw === 'rating_friends' ? 'friends' : 'all';
       return '#archive/rating';
     }
     if (raw === 'newyear') return '#newyear';
@@ -1456,40 +1515,66 @@
     return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
   const lowFxOn = () => document.documentElement.classList.contains('low-fx');
+  const LOW_FX_FPS = 24;
+  const OK_FX_FPS = 40;
+  const FPS_WINDOW_MS = 1600;
   function initPerfGuard() {
     const html = document.documentElement;
-    if (lowFxOn()) return;
-    if (reduceMotion()) { html.classList.add('low-fx'); return; }
+    const base = lowFxOn();
+    let conn = null;
     try {
-      const c = navigator.connection;
-      const mem = Number(navigator.deviceMemory) || 0;
-      const cores = Number(navigator.hardwareConcurrency) || 0;
-      if ((c && (c.saveData || c.effectiveType === 'slow-2g' || c.effectiveType === '2g')) || (mem && mem <= 4) || (cores && cores <= 2)) {
-        html.classList.add('low-fx');
-        return;
-      }
-    } catch (err) { /* ignore */ }
-    if (typeof requestAnimationFrame !== 'function') return;
+      conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection || null;
+    } catch (err) { conn = null; }
+    const slowConn = () => !!(conn && (conn.saveData || conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g'));
+    let lowConn = slowConn();
+    let lowFps = false;
+    const sync = () => {
+      const on = base || lowConn || lowFps;
+      if (on === html.classList.contains('low-fx')) return;
+      html.classList.toggle('low-fx', on);
+      try { window.dispatchEvent(new CustomEvent('grafin:lowfx', { detail: { lowFx: on } })); } catch (err) { /* ignore */ }
+    };
     let winStart = 0;
     let frames = 0;
     let slowWindows = 0;
     let okWindows = 0;
-    let windows = 0;
+    const reset = () => { winStart = 0; frames = 0; slowWindows = 0; okWindows = 0; };
+    const onConn = () => {
+      lowConn = slowConn();
+      reset();
+      sync();
+    };
+    if (conn && typeof conn.addEventListener === 'function') {
+      try { conn.addEventListener('change', onConn); } catch (err) { /* ignore */ }
+    }
+    const onVis = () => { reset(); };
+    document.addEventListener('visibilitychange', onVis);
+    sync();
+    if (typeof requestAnimationFrame !== 'function') return;
+    if (lowConn) return;
     const sample = (t) => {
-      if (document.hidden) { winStart = 0; requestAnimationFrame(sample); return; }
+      requestAnimationFrame(sample);
+      if (document.hidden) { winStart = 0; frames = 0; return; }
       if (!winStart) { winStart = t; frames = 0; }
       frames += 1;
       const elapsed = t - winStart;
-      if (elapsed >= 1200) {
-        const fps = (frames * 1000) / elapsed;
-        winStart = t;
-        frames = 0;
-        windows += 1;
-        if (fps < 42) { slowWindows += 1; okWindows = 0; } else { slowWindows = 0; okWindows += 1; }
-        if (slowWindows >= 2) { html.classList.add('low-fx'); return; }
-        if (okWindows >= 3 || windows >= 8) return;
+      if (elapsed < FPS_WINDOW_MS) return;
+      const fps = (frames * 1000) / elapsed;
+      winStart = t;
+      frames = 0;
+      if (slowConn()) { slowWindows = 0; okWindows = 0; return; }
+      if (fps < LOW_FX_FPS) {
+        okWindows = 0;
+        slowWindows += 1;
+        if (slowWindows >= 2 && !lowFps) { lowFps = true; sync(); }
+      } else if (lowFps && fps >= OK_FX_FPS) {
+        slowWindows = 0;
+        okWindows += 1;
+        if (okWindows >= 4) { lowFps = false; sync(); }
+      } else {
+        slowWindows = 0;
+        okWindows = 0;
       }
-      requestAnimationFrame(sample);
     };
     requestAnimationFrame(sample);
   }
@@ -2243,6 +2328,7 @@
             <span>Тайник: ${secretFound ? '<span class="ok">найден</span>' : 'не найден'}</span>
           </div>
         </div>
+        ${closed ? chapterBannerHTML(level) : ''}
         ${cardRewardHTML(level, isNew)}
         ${deduction}
         ${retelling}
@@ -2716,6 +2802,75 @@
     const hay = casesNorm(`№ ${L.id} ${L.id} ${L.title} ${L.desc} ${L.tagline} ${L.categories.map((c) => c.name).join(' ')}`);
     return spec.tokens.every((t) => hay.includes(t));
   }
+  function chapterByN(n) {
+    return CHAPTERS.find((c) => c.n === n) || null;
+  }
+  function chapterOf(id) {
+    const n = Math.min(CHAPTERS.length, Math.max(1, Math.floor((Number(id) - 1) / CHAPTER_SIZE) + 1));
+    return CHAPTERS[n - 1];
+  }
+  function chapterLevels(ch) {
+    return LEVELS.filter((L) => L.id >= ch.from && L.id <= ch.to);
+  }
+  function chapterStats(ch) {
+    const levels = chapterLevels(ch);
+    const total = levels.length || CHAPTER_SIZE;
+    let closed = 0;
+    let stars = 0;
+    levels.forEach((L) => {
+      const r = state.results[L.id];
+      if (r && r.deduction && r.deduction.correct) closed += 1;
+      if (r) stars += r.stars || 0;
+    });
+    return { total, closed, stars, maxStars: total * 3, pct: Math.round((closed / total) * 100), sealed: closed >= total };
+  }
+  function currentChapter() {
+    const next = LEVELS.find((L) => isUnlocked(L) && !isClosed(L.id));
+    return next ? chapterOf(next.id) : CHAPTERS[CHAPTERS.length - 1];
+  }
+  function chapterCardHTML(ch) {
+    const st = chapterStats(ch);
+    const cur = currentChapter().n === ch.n;
+    const first = chapterLevels(ch)[0] || null;
+    const open = !!(first && isUnlocked(first));
+    const sealed = st.sealed;
+    const cls = `chapter-card${sealed ? ' is-sealed' : ''}${cur && !sealed ? ' is-current' : ''}${open ? '' : ' is-locked'}`;
+    const status = sealed ? 'Глава закрыта' : cur && !sealed ? 'Идёт расследование' : open ? 'Глава открыта' : 'Глава под замком';
+    const sealLabel = sealed ? ch.seal : open ? 'Печать ждёт' : 'Печать скрыта';
+    const cta = open && !sealed && first
+      ? `<a class="chapter-cta" href="#play/${first.id}">${st.closed || state.attempts[first.id] ? 'Продолжить главу' : 'Начать главу'} ${UI.arrowRight}</a>`
+      : '';
+    return `<li class="${cls}" data-chapter="${ch.n}">
+      <div class="chapter-top"><span class="chapter-no">Глава ${ch.roman}</span><span class="chapter-range">Дела № ${ch.from}–${ch.to}</span></div>
+      <h3 class="chapter-title">${ch.title}</h3>
+      <div class="chapter-bar" role="progressbar" aria-label="Закрыто дел в главе: ${st.closed} из ${st.total}" aria-valuemin="0" aria-valuemax="${st.total}" aria-valuenow="${st.closed}"><i style="width:${st.pct}%"></i></div>
+      <div class="chapter-meta"><span>${st.closed} / ${st.total} дел · ${UI.sparkle} ${st.stars}</span><span class="chapter-seal">${sealed ? UI.check : UI.lock} ${sealLabel}</span></div>
+      <div class="chapter-status"><span>${status}</span>${cta}</div>
+      <details class="chapter-letter"><summary>Письмо из главы</summary><div class="chapter-letter-body"><p>${ch.letter}</p><p class="chapter-letter-sign">Граф Аверин</p><p class="chapter-letter-kuzia">${UI.paw} Кузя: «${ch.kuzia}»</p></div></details>
+    </li>`;
+  }
+  function chaptersHTML() {
+    const cur = currentChapter();
+    return `<section class="chapters" id="chapters" aria-label="Главы расследования">
+      <div class="chapters-head">
+        <div>
+          <p class="eyebrow">Главы города</p>
+          <h2 class="chapters-title">От Фонтанки до Пустоши</h2>
+        </div>
+        <p class="chapters-lead">Десять глав по 30 дел. Закройте все дела главы — и граф Аверин заверит её печатью. Сейчас идёт глава ${cur.roman} «${cur.title}».</p>
+      </div>
+      <ol class="chapters-map" role="list">${CHAPTERS.map(chapterCardHTML).join('')}</ol>
+    </section>`;
+  }
+  function chapterBannerHTML(level) {
+    if (!level || level.id % CHAPTER_SIZE !== 0) return '';
+    const ch = chapterOf(level.id);
+    if (!chapterStats(ch).sealed) return '';
+    return `<div class="chapter-banner" role="status">
+      <span class="chapter-banner-ico" aria-hidden="true">${UI.check}</span>
+      <p><b>Глава ${ch.roman} закрыта: ${ch.title}</b><span>Граф Аверин заверил ${ch.seal}. Все ${CHAPTER_SIZE} дел главы закрыты — впереди новые улицы Петербурга.</span></p>
+    </div>`;
+  }
   function casesPool() {
     const f = casesFilterDef();
     const tokens = casesQueryTokens();
@@ -2869,6 +3024,7 @@
             </div>
           </div>
         </div>
+        ${chaptersHTML()}
         <div class="cases-tools">
           <div class="cases-search">
             <span class="cases-search-ico" aria-hidden="true">${UI.search}</span>
@@ -3417,7 +3573,7 @@
 
   function ratingScopeHTML(scope = ratingScope) {
     const btn = (id, label) => `<button class="rating-scope-btn${scope === id ? ' is-active' : ''}" type="button" data-action="rating-scope" data-scope="${id}" aria-pressed="${scope === id}">${label}</button>`;
-    return `<div class="rating-scope" role="group" aria-label="Период рейтинга">${btn('all', 'За всё время')}${btn('week', 'За неделю')}</div>`;
+    return `<div class="rating-scope" role="group" aria-label="Период рейтинга">${btn('all', 'За всё время')}${btn('week', 'За неделю')}${btn('friends', 'Друзья')}</div>`;
   }
 
   function ratingSkeletonHTML(scope = ratingScope) {
@@ -3554,6 +3710,7 @@
 
   function ratingBoardHTML(data, scope = ratingScope) {
     const weekly = scope === 'week';
+    const friends = scope === 'friends';
     const rows = Array.isArray(data.top) ? data.top : [];
     const me = data.me;
     const inTop = me && rows.some((r) => r.me);
@@ -3563,15 +3720,23 @@
       if (data.updatedAt) stamp = ' · обновлено ' + new Date(data.updatedAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
     } catch (err) { stamp = ''; }
     const weekLabel = weekRangeLabel(data.weekStart);
+    const invitedN = Math.max(0, Math.floor(Number(data.invited)) || 0);
     const note = weekly
       ? `Рейтинг обновляется после каждого сохранения${stamp}. Неделя${weekLabel ? ' ' + weekLabel : ''} по московскому времени; в таблице — первые 50 сыщиков недели по закрытым делам и звёздам.`
-      : `Рейтинг обновляется после каждого сохранения${stamp}. В таблице — первые 50 сыщиков по числу закрытых дел, звёздам и находкам.`;
+      : friends
+        ? `Круг друзей: вы, те, кто пригласил вас, и те, кого пригласили вы. Рейтинг обновляется после каждого сохранения${stamp}.${invitedN ? ` Вы пригласили: ${invitedN}.` : ''}`
+        : `Рейтинг обновляется после каждого сохранения${stamp}. В таблице — первые 50 сыщиков по числу закрытых дел, звёздам и находкам.`;
     const emptyText = weekly
       ? '<b>На этой неделе пока пусто</b><p>Закройте дело — и ваше имя появится в недельной таблице сыщиков.</p>'
-      : '<b>Рейтинг пока пуст</b><p>Закройте первое дело — и ваше имя появится в таблице сыщиков.</p>';
+      : friends
+        ? (data.hasInviter || invitedN
+          ? '<b>В круге друзей пока пусто</b><p>Закройте первое дело — и ваше имя появится в таблице друзей.</p>'
+          : '<b>Здесь пока только вы</b><p>Позовите друга по кнопке «Пригласить друга» — и он появится в вашем круге сыщиков.</p>')
+        : '<b>Рейтинг пока пуст</b><p>Закройте первое дело — и ваше имя появится в таблице сыщиков.</p>';
     return `<div class="rating-toolbar">
         ${ratingScopeHTML(scope)}
         <div class="rating-actions">
+          <button class="btn btn-sm btn-primary rating-invite" type="button" data-action="invite-friend">${UI.share || ''} Пригласить друга</button>
           <button class="btn btn-sm btn-ghost rating-share" type="button" data-action="share-rating">${UI.share || ''} Позвать друга</button>
           <button class="btn btn-sm btn-ghost rating-refresh" type="button" data-action="refresh-rating">${UI.replay || ''} Обновить</button>
         </div>
@@ -3580,6 +3745,7 @@
         <span class="rating-pill"><b>${data.players || 0}</b> ${pluralWord(data.players || 0, 'сыщик', 'сыщика', 'сыщиков')}</span>
         <span class="rating-pill"><b>${data.totalClosed || 0}</b> ${pluralWord(data.totalClosed || 0, 'дело', 'дела', 'дел')}</span>
         <span class="rating-pill"><b>${data.totalStars || 0}</b> ${pluralWord(data.totalStars || 0, 'звезда', 'звезды', 'звёзд')}</span>
+        ${friends ? `<span class="rating-pill"><b>${invitedN}</b> ${pluralWord(invitedN, 'приглашённый', 'приглашённых', 'приглашённых')}</span>` : ''}
       </div>
       ${weekly && rows.length ? ratingWeekMeHTML(me, rows, data.players || 0) : ''}
       ${rows.length
@@ -3598,6 +3764,19 @@
     const text = weekly
       ? `За эту неделю в «Граф Аверин · Уютные дела» у меня ${closed} ${pluralWord(closed, 'закрытое дело', 'закрытых дела', 'закрытых дел')} и ${stars} ${pluralWord(stars, 'звезда', 'звезды', 'звёзд')}. Присоединяйтесь к недельному рейтингу сыщиков!`
       : `В «Граф Аверин · Уютные дела» у меня ${closed} ${pluralWord(closed, 'закрытое дело', 'закрытых дела', 'закрытых дел')} и ${stars} ${pluralWord(stars, 'звезда', 'звезды', 'звёзд')}. Присоединяйтесь к рейтингу сыщиков!`;
+    const url = 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(text);
+    const t = tgApp();
+    try {
+      if (t && typeof t.openTelegramLink === 'function') { t.openTelegramLink(url); return; }
+      if (t && typeof t.openLink === 'function') { t.openLink(url); return; }
+    } catch (err) { /* ignore */ }
+    window.open(url, '_blank', 'noopener');
+  }
+
+  function shareInvite() {
+    const uid = tgUid();
+    const link = 'https://t.me/Averin_Game_bot?startapp=' + (uid ? 'ref_' + uid : 'rating');
+    const text = 'Играю в «Граф Аверин · Уютные дела»: уютные поиски предметов, «Три в ряд» и загадки по книге. Присоединяйтесь к расследованию!';
     const url = 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(text);
     const t = tgApp();
     try {
@@ -3645,7 +3824,7 @@
     if (panel && panel.hidden) return;
     if (!isTg() || !tgServerless()) { board.innerHTML = ratingFallbackHTML(); return; }
     if (pendingRatingScope) {
-      ratingScope = pendingRatingScope === 'week' ? 'week' : 'all';
+      ratingScope = pendingRatingScope === 'week' ? 'week' : pendingRatingScope === 'friends' ? 'friends' : 'all';
       pendingRatingScope = '';
     }
     const token = ++ratingReq;
@@ -3657,7 +3836,8 @@
     } else {
       board.innerHTML = ratingSkeletonHTML(scope);
     }
-    serverCall('leaderboard', scope === 'week' ? { scope: 'week' } : {}, 7000).then((res) => {
+    const boardPayload = scope === 'week' ? { scope: 'week' } : scope === 'friends' ? { scope: 'friends' } : {};
+    serverCall('leaderboard', boardPayload, 7000).then((res) => {
       if (token !== ratingReq) return;
       const ok = !!(res && Array.isArray(res.top));
       ratingLast = ok ? { scope, data: res } : null;
@@ -5890,13 +6070,16 @@
     const d = diffCfg();
     const k = d.kz;
     const types = Math.min(KZ_TYPES.length, k.types);
-    const targetBase = 1300 + (id % 5) * 150;
+    const chapter = Math.min(10, Math.max(1, Math.floor((id - 1) / 30) + 1));
+    const targetBase = 3600 + (id % 5) * 200;
+    const ramp = 1 + (chapter - 1) * 0.02;
+    const clueBase = 8 + (id % 3) + Math.floor((chapter - 1) / 4);
     return {
       board: k.board,
       types,
-      target: Math.round((targetBase * k.targetMul) / 50) * 50,
+      target: Math.round((targetBase * k.targetMul * ramp) / 50) * 50,
       clueType: id % types,
-      clueGoal: Math.max(3, 5 + (id % 3) + k.clueDelta),
+      clueGoal: Math.max(3, clueBase + k.clueDelta),
       moves: k.moves,
       nose: k.nose,
     };
@@ -6080,11 +6263,11 @@
               <p class="kz-modes-note">${cfg.board}×${cfg.board} · ${cfg.types} ${pluralWord(cfg.types, 'фишка', 'фишки', 'фишек')} · ${cfg.moves} ходов · ${cfg.nose} ${noseWord}</p>
             </div>
             <div class="kuzia-goals">
-              <div class="kz-goal kz-goal-clue" style="--c:${clue.deep};--soft:${clue.soft}">
+              <div class="kz-goal kz-goal-clue" id="kz-goal-clue" style="--c:${clue.deep};--soft:${clue.soft}">
                 <span class="kz-goal-ico">${iconSvg(clue.icon)}</span>
                 <div><span class="kz-goal-label">Улики · ${clue.name}</span><b class="kz-goal-val" id="kz-clue-count">0/${cfg.clueGoal}</b></div>
               </div>
-              <div class="kz-goal">
+              <div class="kz-goal" id="kz-goal-score">
                 <span class="kz-goal-label">Очки</span>
                 <b class="kz-goal-val" id="kz-score">0</b>
                 <span class="kz-goal-sub">цель <span id="kz-target">${cfg.target}</span><span class="kz-meter"><i id="kz-score-fill"></i></span></span>
@@ -6092,12 +6275,12 @@
               <div class="kz-goal">
                 <span class="kz-goal-label">Ходы</span>
                 <b class="kz-goal-val" id="kz-moves">${cfg.moves}</b>
-                <span class="kz-goal-sub">каскад +1</span>
+                <span class="kz-goal-sub">каскад ×3 → +1 ход</span>
               </div>
             </div>
             <div class="kuzia-note">
               <div class="kuzia-note-head">${UI.paw} <b>Кузя подсказывает</b></div>
-              <p>Собирайте <b>три в ряд</b> и улики «${clue.name}». <b>Четыре в ряд</b> — «Лупа Кузи»: чистит ряд и столбец. <b>Пять в ряд</b> или уголок — «Звезда Кузи»: собирает все такие фишки. Каскад из двух серий возвращает ход.</p>
+              <p>Собирайте <b>три в ряд</b> и улики «${clue.name}». <b>Четыре в ряд</b> — «Лупа Кузи»: чистит ряд и столбец. <b>Пять в ряд</b> или уголок — «Звезда Кузи»: собирает все такие фишки. Каскад из трёх серий возвращает один ход.</p>
             </div>
             <div class="kuzia-actions">
               <button class="btn btn-ghost kz-btn" type="button" id="kz-nose" data-action="kz-nose">${UI.paw} Кузин нюх <span id="kz-nose-count">${cfg.nose}</span></button>
@@ -6119,9 +6302,30 @@
       score: 0, clue: 0, moves: cfg.moves,
       busy: false, over: false, timer: 0, timers: new Set(),
       msg: 'Соберите три в ряд — или доверьтесь нюху Кузи.',
-      rewarded: false, rewardFull: false,
+      rewarded: false, rewardFull: false, clueDone: false, scoreDone: false,
     };
     kzRenderAll();
+    kzDealIn();
+  }
+
+  function kzDealIn() {
+    const game = kz;
+    const boardEl = document.getElementById('kz-board');
+    if (!game || !boardEl) return;
+    const n = game.cfg.board;
+    kzTileEls().forEach((el, i) => {
+      el.style.setProperty('--di', String((i % n) + Math.floor(i / n) * 2));
+    });
+    boardEl.classList.remove('is-dealing');
+    void boardEl.offsetWidth;
+    boardEl.classList.add('is-dealing');
+    const id = setTimeout(() => {
+      if (game.timers) game.timers.delete(id);
+      if (kz !== game) return;
+      boardEl.classList.remove('is-dealing');
+      kzTileEls().forEach((el) => el.style.removeProperty('--di'));
+    }, kzDur(680));
+    if (game.timers) game.timers.add(id);
   }
 
   function cleanupKuzia() {
@@ -6137,7 +6341,12 @@
   }
 
   function kzAnimOn() {
-    return !!kz && !reduceMotion() && !lowFxOn();
+    return !!kz;
+  }
+
+  /* Длительности под reduced-motion сжимаются, но анимация не выключается. */
+  function kzDur(ms) {
+    return reduceMotion() ? Math.min(ms, 70) : ms;
   }
 
   function kzDelay(ms) {
@@ -6211,6 +6420,27 @@
     });
   }
 
+  function kzRing(x, y, kind) {
+    if (!kzAnimOn()) return;
+    const layer = kzFxLayer();
+    if (!layer) return;
+    const el = document.createElement('span');
+    el.className = `kz-ring${kind ? ' is-' + kind : ''}`;
+    el.style.left = x.toFixed(1) + 'px';
+    el.style.top = y.toFixed(1) + 'px';
+    layer.appendChild(el);
+  }
+
+  function kzCombo(text, level) {
+    if (!kzAnimOn()) return;
+    const layer = kzFxLayer();
+    if (!layer) return;
+    const el = document.createElement('span');
+    el.className = `kz-combo${level >= 3 ? ' is-hot' : ''}`;
+    el.textContent = text;
+    layer.appendChild(el);
+  }
+
   function kzAnimateSwap(a, b, valid) {
     return new Promise((resolve) => {
       const game = kz;
@@ -6219,22 +6449,29 @@
       const ta = tiles[a];
       const tb = tiles[b];
       if (!ta || !tb) { resolve(true); return; }
-      const n = kz.cfg.board;
+      const n = game.cfg.board;
       const ra = Math.floor(a / n), ca = a % n, rb = Math.floor(b / n), cb = b % n;
       const dx = cb - ca, dy = rb - ra;
+      const clearMove = () => {
+        [ta, tb].forEach((el) => {
+          el.classList.remove('is-swapping', 'is-swap-back');
+          el.style.removeProperty('--tx');
+          el.style.removeProperty('--ty');
+        });
+      };
       ta.style.setProperty('--tx', `calc(${dx} * (100% + var(--kz-gap, 5px)))`);
       ta.style.setProperty('--ty', `calc(${dy} * (100% + var(--kz-gap, 5px)))`);
       tb.style.setProperty('--tx', `calc(${-dx} * (100% + var(--kz-gap, 5px)))`);
       tb.style.setProperty('--ty', `calc(${-dy} * (100% + var(--kz-gap, 5px)))`);
+      ta.classList.remove('is-selected');
+      tb.classList.remove('is-selected');
       ta.classList.add('is-swapping');
       tb.classList.add('is-swapping');
       const id1 = setTimeout(() => {
         if (game.timers) game.timers.delete(id1);
         if (kz !== game) { resolve(false); return; }
         if (valid) {
-          ta.classList.remove('is-swapping');
-          tb.classList.remove('is-swapping');
-          kzRenderBoard();
+          clearMove();
           resolve(true);
           return;
         }
@@ -6243,15 +6480,21 @@
         void ta.offsetWidth;
         ta.classList.add('is-swap-back');
         tb.classList.add('is-swap-back');
+        const boardEl = document.getElementById('kz-board');
+        if (boardEl) {
+          boardEl.classList.remove('is-invalid');
+          void boardEl.offsetWidth;
+          boardEl.classList.add('is-invalid');
+        }
         const id2 = setTimeout(() => {
           if (game.timers) game.timers.delete(id2);
           if (kz !== game) { resolve(false); return; }
-          ta.classList.remove('is-swap-back');
-          tb.classList.remove('is-swap-back');
+          clearMove();
+          if (boardEl) boardEl.classList.remove('is-invalid');
           resolve(true);
-        }, 150);
+        }, kzDur(170));
         if (game.timers) game.timers.add(id2);
-      }, 150);
+      }, kzDur(150));
       if (game.timers) game.timers.add(id1);
     });
   }
@@ -6266,9 +6509,9 @@
     if (boardEl) boardEl.classList.add('is-shuffling');
     const n = game.cfg.board;
     kzTileEls().forEach((el, i) => {
-      el.style.setProperty('--sh', String(((i % n) + Math.floor(i / n)) * 12) + 'ms');
+      el.style.setProperty('--sh', String((((i % n) + Math.floor(i / n)) * 12) % 110) + 'ms');
     });
-    if (!(await kzDelay(370)) || kz !== game) return false;
+    if (!(await kzDelay(kzDur(380))) || kz !== game) return false;
     if (boardEl) boardEl.classList.remove('is-shuffling');
     const ok = kzShuffle();
     kzRenderAll();
@@ -6327,6 +6570,18 @@
     if (moves) moves.textContent = String(Math.max(0, kz.moves));
     const fill = document.getElementById('kz-score-fill');
     if (fill) fill.style.transform = `scaleX(${Math.min(1, kz.score / cfg.target)})`;
+    const gClue = document.getElementById('kz-goal-clue');
+    if (gClue) {
+      const done = kz.clue >= cfg.clueGoal;
+      gClue.classList.toggle('is-done', done);
+      if (done && !kz.clueDone) { kz.clueDone = true; kzBump('kz-goal-clue'); }
+    }
+    const gScore = document.getElementById('kz-goal-score');
+    if (gScore) {
+      const done = kz.score >= cfg.target;
+      gScore.classList.toggle('is-done', done);
+      if (done && !kz.scoreDone) { kz.scoreDone = true; kzBump('kz-goal-score'); }
+    }
     const msg = document.getElementById('kz-msg');
     if (msg && msg.textContent !== kz.msg) {
       msg.textContent = kz.msg;
@@ -6389,14 +6644,12 @@
     const game = kz;
     const board = game.board;
     game.selected = null;
-    const tmp = board[a];
-    board[a] = board[b];
-    board[b] = tmp;
-    const valid = kzFindGroups(board).length > 0;
-    if (!valid) {
-      board[b] = board[a];
-      board[a] = tmp;
-    }
+    const va = board[a];
+    const vb = board[b];
+    const test = board.slice();
+    test[a] = vb;
+    test[b] = va;
+    const valid = kzFindGroups(test).length > 0;
     const anim = kzAnimOn();
     if (!anim) {
       if (!valid) {
@@ -6406,6 +6659,8 @@
         kzRenderAll();
         return;
       }
+      board[a] = vb;
+      board[b] = va;
       game.busy = true;
       game.msg = 'Кузя переставляет фишки…';
       sfx.select();
@@ -6414,8 +6669,8 @@
       return;
     }
     game.busy = true;
-    kzRenderBoard();
     sfx.select();
+    kzRenderBoard();
     if (!valid) {
       const done = await kzAnimateSwap(a, b, false);
       if (!done || kz !== game) return;
@@ -6430,8 +6685,10 @@
     kzRenderHud();
     const done = await kzAnimateSwap(a, b, true);
     if (!done || kz !== game) return;
-    kzRenderAll();
-    if (!(await kzDelay(40)) || kz !== game) return;
+    board[a] = vb;
+    board[b] = va;
+    kzRenderBoard();
+    if (!(await kzDelay(kzDur(50))) || kz !== game) return;
     await kzResolve(b);
   }
 
@@ -6475,8 +6732,8 @@
       });
       const typeSnapshot = board.slice();
       let pts = clear.size * 30 * cascade;
-      if (lens) pts += 70 * lens;
-      if (stars) pts += 130 * stars;
+      if (lens) pts += 80 * lens;
+      if (stars) pts += 150 * stars;
       const clueBefore = game.clue;
       const cleared = Array.from(clear);
       cleared.forEach((i) => {
@@ -6485,7 +6742,7 @@
       });
       game.score += pts;
       gained += pts;
-      if (cascade >= 2 && bonusMoves < 3) { game.moves += 1; bonusMoves += 1; }
+      if (cascade === 3 && bonusMoves < 1) { game.moves += 1; bonusMoves += 1; }
       if (lens && specials.indexOf('Лупа Кузи') < 0) specials.push('Лупа Кузи');
       if (stars && specials.indexOf('Звезда Кузи') < 0) specials.push('Звезда Кузи');
       if (lens) game.msg = 'Лупа Кузи чистит ряд и столбец!';
@@ -6502,16 +6759,29 @@
         if (layer) layer.innerHTML = '';
         const tiles = kzTileEls();
         const fxTiles = cleared.map((i) => tiles[i]).filter(Boolean);
-        fxTiles.forEach((el) => el.classList.add('is-clearing'));
+        fxTiles.forEach((el, idx) => {
+          el.style.setProperty('--ci', String(idx % 7));
+          el.classList.add('is-clearing');
+        });
         if (lens && boardEl) boardEl.classList.add('is-lens-on');
         if (stars && boardEl) boardEl.classList.add('is-star-on');
         kzSparks(fxTiles, typeSnapshot, cleared.length > 8 || !!stars);
-        const mid = fxTiles[Math.floor(fxTiles.length / 2)];
-        if (mid) kzFloat(mid.offsetLeft + mid.offsetWidth / 2, mid.offsetTop + mid.offsetHeight / 2, `+${pts}`, !!(lens || stars || cascade >= 2));
-        const popMs = lens || stars ? 330 : 230 + Math.min(90, cascade * 22);
+        const mid = fxTiles[Math.floor(fxTiles.length / 2)] || fxTiles[0];
+        const cx = mid ? mid.offsetLeft + mid.offsetWidth / 2 : (boardEl ? boardEl.clientWidth / 2 : 0);
+        const cy = mid ? mid.offsetTop + mid.offsetHeight / 2 : (boardEl ? boardEl.clientHeight / 2 : 0);
+        const kind = stars ? 'star' : lens ? 'lens' : cascade >= 2 ? 'combo' : '';
+        kzRing(cx, cy, kind);
+        if ((lens || stars) && boardEl) {
+          kzRing(boardEl.clientWidth / 2, boardEl.clientHeight / 2, stars ? 'star' : 'lens');
+        }
+        if (cascade >= 2) kzCombo(`Серия ×${cascade}`, cascade);
+        kzFloat(cx, cy - 6, `+${pts}`, !!(lens || stars || cascade >= 2));
+        const popMs = kzDur(lens || stars ? 400 : 260 + Math.min(120, cascade * 26));
         if (!(await kzDelay(popMs)) || kz !== game) return;
-        const nowTiles = kzTileEls();
-        cleared.forEach((i) => nowTiles[i] && nowTiles[i].classList.remove('is-clearing'));
+        kzTileEls().forEach((el) => {
+          el.classList.remove('is-clearing');
+          el.style.removeProperty('--ci');
+        });
         if (boardEl) boardEl.classList.remove('is-lens-on', 'is-star-on');
       }
 
@@ -6525,19 +6795,24 @@
           if (falls[i] > 0) {
             maxFall = Math.max(maxFall, falls[i]);
             el.style.setProperty('--fall', String(falls[i]));
-            el.style.setProperty('--ft', String(Math.min(falls[i], 1.35)));
+            el.style.setProperty('--ft', String(Math.min(falls[i], 1.4)));
             el.classList.add('is-falling');
           }
         });
-        if (!(await kzDelay(300 + Math.min(200, maxFall * 34))) || kz !== game) return;
-        kzTileEls().forEach((el) => el.classList.remove('is-falling'));
+        if (!(await kzDelay(kzDur(310 + Math.min(310, maxFall * 40)))) || kz !== game) return;
+        kzTileEls().forEach((el) => {
+          el.classList.remove('is-falling');
+          el.style.removeProperty('--fall');
+          el.style.removeProperty('--ft');
+        });
       }
       focus = -1;
     }
     if (kz !== game) return;
     sfx.place(Math.max(1, cascade));
-    if (specials.length) game.msg = `${specials.join(' и ')}! +${gained} очков${bonusMoves ? `, +${bonusMoves} хода` : ''}`;
-    else if (cascade >= 2) game.msg = `Серия ×${cascade}: +${gained} очков${bonusMoves ? `, +${bonusMoves} хода` : ''}`;
+    const bonusText = (n) => `, +${n} ${pluralWord(n, 'ход', 'хода', 'ходов')}`;
+    if (specials.length) game.msg = `${specials.join(' и ')}! +${gained} очков${bonusMoves ? bonusText(bonusMoves) : ''}`;
+    else if (cascade >= 2) game.msg = `Серия ×${cascade}: +${gained} очков${bonusMoves ? bonusText(bonusMoves) : ''}`;
     else game.msg = `Совпадение! +${gained} очков`;
 
     const won = game.score >= cfg.target && game.clue >= cfg.clueGoal;
@@ -6557,7 +6832,7 @@
       game.msg = 'Ходов не осталось — Кузя перемешал фишки.';
       kzRenderAll();
       if (anim) {
-        if (!(await kzDelay(200)) || kz !== game) return;
+        if (!(await kzDelay(kzDur(200))) || kz !== game) return;
         await kzShuffleFx();
         if (kz !== game) return;
       } else {
@@ -7037,11 +7312,13 @@
       case 'archive-tab': sfx.click(); openArchiveTab(actEl.dataset.tab); break;
       case 'refresh-rating': sfx.click(); loadRating(true); break;
       case 'rating-scope': {
-        const sc = actEl.dataset.scope === 'week' ? 'week' : 'all';
+        const rawScope = actEl.dataset.scope;
+        const sc = rawScope === 'week' ? 'week' : rawScope === 'friends' ? 'friends' : 'all';
         if (sc !== ratingScope) { sfx.click(); ratingScope = sc; loadRating(false); }
         break;
       }
       case 'share-rating': sfx.click(); shareRating(); break;
+      case 'invite-friend': sfx.click(); shareInvite(); break;
       case 'share-case': sfx.click(); shareCase(actEl.dataset.level); break;
       case 'share-quests': sfx.click(); shareQuests(); break;
       case 'share-trophies': sfx.click(); shareTrophies(); break;
@@ -7205,7 +7482,7 @@
     const prev = currentRoute || { name: 'home' };
     const bothBook = prev.name === 'book' && next.name === 'book';
     const canVt = typeof document.startViewTransition === 'function'
-      && !lowFxOn() && !document.hidden && !bothBook
+      && !lowFxOn() && !reduceMotion() && !document.hidden && !bothBook
       && routeKeyOf(prev) !== routeKeyOf(next)
       && !!document.querySelector('#app .page');
     if (!canVt) { render(); return; }
@@ -7471,8 +7748,15 @@
 
   function startApp() {
     initPerfGuard();
-    if (isTg()) { tgInit(); startParamRoute(); }
-    else document.documentElement.classList.toggle('no-fs', !fullscreenAvailable());
+    if (isTg()) {
+      tgInit();
+      startParamRoute();
+      if (pendingRef) {
+        const ref = pendingRef;
+        pendingRef = '';
+        if (tgServerless()) serverCall('referral', { ref }, 7000);
+      }
+    } else document.documentElement.classList.toggle('no-fs', !fullscreenAvailable());
     document.body.classList.toggle('sound-on', state.sound);
     if (!location.hash) history.replaceState(null, '', launchHash());
     syncTrophies(false);

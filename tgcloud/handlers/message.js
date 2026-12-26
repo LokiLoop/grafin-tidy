@@ -475,6 +475,165 @@ function ratingText(data) {
   return lines.join('\n');
 }
 
+/* ─────────────── Rich-сообщения (Bot API 10.x) ─────────────── */
+
+function esc(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
+  ));
+}
+
+// Пробуем sendRichMessage; при недоступности или ошибке откатываемся на обычный текст.
+async function sendRich(chatId, html, text, replyMarkup) {
+  if (api && typeof api.sendRichMessage === 'function') {
+    try {
+      await api.sendRichMessage({ chat_id: chatId, rich_message: { html }, reply_markup: replyMarkup });
+      return;
+    } catch (err) {
+      console.error(err);
+    }
+  }
+  await api.sendMessage({ chat_id: chatId, text, reply_markup: replyMarkup, disable_web_page_preview: true });
+}
+
+function dailyRich(status, name) {
+  let html = `<h2>След дня — «Граф Аверин · Уютные дела»</h2><p>${esc(TEXT_DAILY_ABOUT)}</p>`;
+  if (status) {
+    const who = name ? `${esc(name)}, ` : '';
+    const today = !status.answered ? 'сегодняшний след ещё ждёт ответа'
+      : status.ok ? 'сегодняшний след разгадан ✅' : 'сегодняшний след не разгадан ❌';
+    let line = `${who}${today}`;
+    if (status.streak > 0) line += ` · серия ${status.streak} ${plural(status.streak, 'день', 'дня', 'дней')}`;
+    html += `<p><b>${line}.</b></p>`;
+    if (status.solved > 0) html += `<p>Всего разгадано: <b>${status.solved}</b> ${plural(status.solved, 'след', 'следа', 'следов')}.</p>`;
+  }
+  html += `<p>${esc(TEXT_DAILY_TAIL)}</p>`;
+  return html;
+}
+
+function questsRich(info, name) {
+  const items = info.items.map((q) => {
+    const status = q.claimed ? '✅ получено' : q.ready ? '🎁 выполнено, заберите печать в игре' : `◻️ ${q.count} / ${q.target}`;
+    return `<li><b>${esc(q.title)}</b> — ${status}. <i>${esc(q.text)}</i></li>`;
+  }).join('');
+  const next = info.claimed < 10
+    ? { title: 'Кузин помощник', left: 10 - info.claimed }
+    : info.claimed < 30 ? { title: 'Правая лапа Кузи', left: 30 - info.claimed } : null;
+  const mins = Math.max(0, Math.floor(info.msLeft / 60000));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return `<h2>Поручения Кузи · ${esc(name)}</h2>
+<p>Каждый день по Москве Кузя даёт три поручения из четырёх. Выполните их в игре и заберите печати.</p>
+<ul>${items}</ul>
+<table bordered striped>
+<tr><th align="left">Печати Кузи</th><th align="right">Сегодня</th></tr>
+<tr><td>Всего печатей: <b>${info.claimed}</b></td><td align="right">получено ${info.claimedToday} из ${info.items.length}</td></tr>
+</table>
+<p>${next ? `🏆 До награды «${esc(next.title)}» осталось <b>${next.left}</b> ${plural(next.left, 'поручение', 'поручения', 'поручений')}.` : '🏆 Все награды за поручения получены.'}</p>
+<p>🕛 До новых поручений: <b>${h} ${plural(h, 'час', 'часа', 'часов')} ${m} ${plural(m, 'минута', 'минуты', 'минут')}</b> (смена в полночь по Москве).</p>
+<p>Забрать выполненные поручения можно в «Досье сыщика» — кнопка ниже.</p>`;
+}
+
+function trophiesRich(info, name) {
+  const rows = info.items.map((t) => {
+    const status = t.earned ? '✅ получено' : t.target > 1 ? `▫️ ${t.value}/${t.target}` : '▫️ впереди';
+    return `<tr><td><b>${esc(t.title)}</b></td><td>${esc(t.text)}</td><td align="right">${status}</td></tr>`;
+  }).join('');
+  return `<h2>Награды сыщика · ${esc(name)}</h2>
+<p>Получено <b>${info.earned}</b> из ${info.total} наград · <b>${info.percent}%</b> коллекции.</p>
+<table bordered striped>
+<tr><th align="left">Награда</th><th align="left">Условие</th><th align="right">Статус</th></tr>
+${rows}
+</table>
+<p>Награды открываются сами, когда условие выполнено. Открыть коллекцию в игре — кнопка ниже.</p>`;
+}
+
+function dossierRich(info, name, all, week) {
+  const deals = (n) => `${n} ${plural(n, 'дело', 'дела', 'дел')}`;
+  const stars = (n) => `${n} ${plural(n, 'звезда', 'звезды', 'звёзд')}`;
+  const rank = info.rank;
+  let html = `<h2>Досье сыщика · ${esc(name)}</h2>
+<p>🏅 Звание: <b>${esc(rank.title)}</b></p>
+<p>${rank.next ? `До звания «${esc(rank.next)}» осталось ${deals(rank.remaining)}.` : `Высшее звание: все ${info.total} дел закрыты.`}</p>
+<p><code>${esc(rankProgressBar(rank.pct))}</code></p>
+<table bordered striped>
+<tr><th align="left">Раздел</th><th align="right">Прогресс</th></tr>
+<tr><td>📊 Дела</td><td align="right"><b>${info.closed} из ${info.total}</b> · ⭐ ${info.stars} из ${info.starsMax}</td></tr>
+<tr><td>🔎 Находки Кузи</td><td align="right">${info.secrets} из ${info.total}</td></tr>
+<tr><td>🐾 Секреты Сеи и Фриды</td><td align="right">${info.bonuses} из ${info.bonusesTotal}</td></tr>
+<tr><td>🐟 Победы в «Три в ряд»</td><td align="right">${info.kuziaWins} из ${info.total}</td></tr>
+<tr><td>❄️ Зимние дела</td><td align="right">${info.ny} из ${info.nyTotal}</td></tr>
+<tr><td>🕯 След дня</td><td align="right">${info.dailySolved} ${plural(info.dailySolved, 'разгадка', 'разгадки', 'разгадок')} · серия ${info.dailyStreak} ${plural(info.dailyStreak, 'день', 'дня', 'дней')}</td></tr>
+<tr><td>📜 Поручений Кузи</td><td align="right">${info.quests}</td></tr>
+<tr><td>🏆 Награды</td><td align="right">${info.trophies} из ${info.trophiesTotal}</td></tr>
+</table>`;
+  if (all && all.me) html += `<p>🏆 В общем зачёте: <b>${all.me.rank}-е место</b> из ${all.players} · ${deals(all.me.closed)} · ${stars(all.me.stars)}</p>`;
+  else if (all) html += '<p>🏆 В общем зачёте: пока без места — закройте первое дело.</p>';
+  if (week) {
+    html += week.me
+      ? `<p>📅 За неделю: <b>${deals(week.me.closed)}</b> · ${stars(week.me.stars)} · ${week.me.rank}-е место из ${week.players}</p>`
+      : '<p>📅 За неделю: пока без закрытых дел.</p>';
+  }
+  html += '<p>Досье обновляется после каждого дела. Открыть его в игре — кнопка ниже.</p>';
+  return html;
+}
+
+function casesRich(info, name) {
+  const statusLine = info.current
+    ? `📌 Сейчас: <b>Дело № ${info.current.id} «${esc(info.current.title)}»</b> — ${esc(caseShortStatus(info.current))}.`
+    : `🏆 Все ${info.total} дел закрыты!`;
+  let html = `<h2>Дела сыщика · ${esc(name)}</h2>
+<table bordered striped>
+<tr><th align="left">Показатель</th><th align="right">Значение</th></tr>
+<tr><td>📊 Закрыто</td><td align="right"><b>${info.closed} из ${info.total}</b></td></tr>
+<tr><td>⭐ Звёзды</td><td align="right">${info.stars} из ${info.starsMax}</td></tr>
+<tr><td>✨ На три звезды</td><td align="right">${info.stars3} ${plural(info.stars3, 'дело', 'дела', 'дел')}</td></tr>
+<tr><td>🔎 Тайники Кузи</td><td align="right">${info.secrets} из ${info.total}</td></tr>
+<tr><td>🐟 Победы в «Три в ряд»</td><td align="right">${info.kuziaWins} из ${info.total}</td></tr>
+</table>
+<p>${statusLine}</p>`;
+  if (info.recent.length) {
+    const recent = info.recent.map((c) => `<li>✅ № ${c.id} «${esc(c.title)}» · ${'⭐'.repeat(c.stars)}</li>`).join('');
+    html += `<details><summary><b>Последние закрытые</b></summary><ol>${recent}</ol></details>`;
+  }
+  html += '<p>Открыть папку дел в игре — кнопка ниже, а карточку любого дела ищет <code>/case &lt;номер или название&gt;</code>.</p>';
+  return html;
+}
+
+function caseCardRich(info) {
+  const kz = info.kuziaWins > 0
+    ? `побед ${info.kuziaWins} · рекорд ${info.kuziaBest}`
+    : 'ещё не выиграна';
+  return `<h2>Дело № ${info.id} · «${esc(info.title)}»</h2>
+<p>📚 ${esc(info.part)}</p>
+<p>🎭 Тема: <b>${esc(info.theme)}</b></p>
+<p>${esc(info.desc)}</p>
+<table bordered striped>
+<tr><td>Статус</td><td>${esc(caseStatusLine(info))}</td></tr>
+<tr><td>🔎 Тайник Кузи</td><td>${info.secret ? 'найден' : 'не найден'}</td></tr>
+<tr><td>🎲 «Три в ряд»</td><td>${kz}</td></tr>
+</table>
+<p>Открыть дело в игре — кнопка ниже.</p>`;
+}
+
+function caseListRich(matches, query) {
+  const items = matches.slice(0, 5).map((c) => `<li><b>№ ${c.id}</b> «${esc(c.title)}» — ${esc(c.theme)}</li>`).join('');
+  const more = matches.length > 5 ? `<p>…и ещё <b>${matches.length - 5}</b>. Уточните запрос или откройте папку дел.</p>` : '';
+  return `<h2>Поиск по делам</h2>
+<p>🔎 По запросу «${esc(query)}» найдено дел: <b>${matches.length}</b></p>
+<ol>${items}</ol>
+${more}
+<p>Карточку дела открывает <code>/case &lt;номер&gt;</code>, вся папка — кнопка ниже.</p>`;
+}
+
+function caseUsageRich() {
+  return '<h2>🗂 Карточка дела — «Граф Аверин · Уютные дела»</h2>\n<ul>\n<li><code>/case 42</code> — карточка дела № 42</li>\n<li><code>/case № 42</code> — то же самое</li>\n<li><code>/case мастерская</code> — поиск по названию, теме, описанию и категориям (можно несколько слов)</li>\n<li><code>/cases</code> — сводка по папке: сколько закрыто, что ждёт Кузю и какое дело следующее</li>\n</ul>\n<p>В карточке — часть романа, тема, описание, статус, тайник Кузи и победы в «Три в ряд».</p>';
+}
+
+function dossierEmptyRich() {
+  return '<h2>Досье сыщика — «Граф Аверин · Уютные дела»</h2>\n<p>В облаке пока нет закрытых дел. Начните первое расследование — и здесь появятся звание, звёзды, находки Кузи, серия «Следа дня», награды и место в рейтинге.</p>\n<p>Открыть игру — кнопка ниже.</p>';
+}
+
 export default async function (message) {
   const chatId = message.chat.id;
   const text = (message.text || '').trim();
@@ -540,7 +699,8 @@ export default async function (message) {
         console.error(err);
       }
     }
-    await api.sendMessage({ chat_id: chatId, text: dailyText(status, displayName(from)), reply_markup: dailyKeyboard(status), disable_web_page_preview: true });
+    const dailyName = displayName(from);
+    await sendRich(chatId, dailyRich(status, dailyName), dailyText(status, dailyName), dailyKeyboard(status));
     return;
   }
   if (/^\/quests(@\w+)?(\s|$)/.test(text) || startPayload === 'quests') {
@@ -554,12 +714,8 @@ export default async function (message) {
       await api.sendMessage({ chat_id: chatId, text: TEXT_QUESTS_ERROR, reply_markup: KEYBOARD, disable_web_page_preview: true });
       return;
     }
-    await api.sendMessage({
-      chat_id: chatId,
-      text: questsText(info, displayName(from)),
-      reply_markup: questsKeyboard(info),
-      disable_web_page_preview: true,
-    });
+    const questsName = displayName(from);
+    await sendRich(chatId, questsRich(info, questsName), questsText(info, questsName), questsKeyboard(info));
     return;
   }
   if (/^\/trophies(@\w+)?(\s|$)/.test(text) || startPayload === 'trophies') {
@@ -573,12 +729,8 @@ export default async function (message) {
       await api.sendMessage({ chat_id: chatId, text: TEXT_TROPHIES_ERROR, reply_markup: KEYBOARD, disable_web_page_preview: true });
       return;
     }
-    await api.sendMessage({
-      chat_id: chatId,
-      text: trophiesText(info, displayName(from)),
-      reply_markup: trophiesKeyboard(info),
-      disable_web_page_preview: true,
-    });
+    const trophiesName = displayName(from);
+    await sendRich(chatId, trophiesRich(info, trophiesName), trophiesText(info, trophiesName), trophiesKeyboard(info));
     return;
   }
   if (/^\/dossier(@\w+)?(\s|$)/.test(text) || startPayload === 'dossier') {
@@ -593,19 +745,15 @@ export default async function (message) {
       return;
     }
     if (!info) {
-      await api.sendMessage({ chat_id: chatId, text: TEXT_DOSSIER_EMPTY, reply_markup: KEYBOARD, disable_web_page_preview: true });
+      await sendRich(chatId, dossierEmptyRich(), TEXT_DOSSIER_EMPTY, KEYBOARD);
       return;
     }
     let all = null;
     let week = null;
     try { all = await getLeaderboard(uid, 'all'); } catch (err) { console.error(err); }
     try { week = await getLeaderboard(uid, 'week'); } catch (err) { console.error(err); }
-    await api.sendMessage({
-      chat_id: chatId,
-      text: dossierText(info, displayName(from), all, week),
-      reply_markup: dossierKeyboard(info),
-      disable_web_page_preview: true,
-    });
+    const dossierName = displayName(from);
+    await sendRich(chatId, dossierRich(info, dossierName, all, week), dossierText(info, dossierName, all, week), dossierKeyboard(info));
     return;
   }
   if (/^\/cases(@\w+)?(?:\s|$)/.test(text)) {
@@ -619,19 +767,15 @@ export default async function (message) {
       await api.sendMessage({ chat_id: chatId, text: TEXT_CASES_ERROR, reply_markup: KEYBOARD, disable_web_page_preview: true });
       return;
     }
-    await api.sendMessage({
-      chat_id: chatId,
-      text: casesText(info, displayName(from)),
-      reply_markup: casesKeyboard(info),
-      disable_web_page_preview: true,
-    });
+    const casesName = displayName(from);
+    await sendRich(chatId, casesRich(info, casesName), casesText(info, casesName), casesKeyboard(info));
     return;
   }
   const caseCmd = /^\/case(@\w+)?(?:\s+([\s\S]*))?$/.exec(text);
   if (caseCmd) {
     const arg = (caseCmd[2] || '').trim();
     if (!arg) {
-      await api.sendMessage({ chat_id: chatId, text: TEXT_CASE_USAGE, reply_markup: KEYBOARD, disable_web_page_preview: true });
+      await sendRich(chatId, caseUsageRich(), TEXT_CASE_USAGE, KEYBOARD);
       return;
     }
     const from = message.from || {};
@@ -649,25 +793,25 @@ export default async function (message) {
       }
       if (!info) {
         const numText = arg.replace(/^№\s*/, '');
-        await api.sendMessage({
-          chat_id: chatId,
-          text: `Дело № ${numText} не найдено. В папке ${CASES_TOTAL} дел — укажите номер от 1 до ${CASES_TOTAL} или название, например /case 42 или /case мастерская.`,
-          reply_markup: KEYBOARD,
-          disable_web_page_preview: true,
-        });
+        await sendRich(
+          chatId,
+          `<h2>Дело не найдено</h2><p>Дело № ${esc(numText)} не найдено. В папке ${CASES_TOTAL} дел — укажите номер от 1 до ${CASES_TOTAL} или название, например <code>/case 42</code> или <code>/case мастерская</code>.</p>`,
+          `Дело № ${numText} не найдено. В папке ${CASES_TOTAL} дел — укажите номер от 1 до ${CASES_TOTAL} или название, например /case 42 или /case мастерская.`,
+          KEYBOARD,
+        );
         return;
       }
-      await api.sendMessage({ chat_id: chatId, text: caseCardText(info), reply_markup: caseKeyboard(info), disable_web_page_preview: true });
+      await sendRich(chatId, caseCardRich(info), caseCardText(info), caseKeyboard(info));
       return;
     }
     const matches = searchCases(arg);
     if (!matches.length) {
-      await api.sendMessage({
-        chat_id: chatId,
-        text: `🔎 По запросу «${arg}» ничего не нашлось. Проверьте номер или название — или откройте папку дел командой /cases.`,
-        reply_markup: KEYBOARD,
-        disable_web_page_preview: true,
-      });
+      await sendRich(
+        chatId,
+        `<h2>Поиск по делам</h2><p>🔎 По запросу «${esc(arg)}» ничего не нашлось. Проверьте номер или название — или откройте папку дел командой <code>/cases</code>.</p>`,
+        `🔎 По запросу «${arg}» ничего не нашлось. Проверьте номер или название — или откройте папку дел командой /cases.`,
+        KEYBOARD,
+      );
       return;
     }
     if (matches.length === 1) {
@@ -679,15 +823,10 @@ export default async function (message) {
         await api.sendMessage({ chat_id: chatId, text: TEXT_CASES_ERROR, reply_markup: KEYBOARD, disable_web_page_preview: true });
         return;
       }
-      await api.sendMessage({ chat_id: chatId, text: caseCardText(info), reply_markup: caseKeyboard(info), disable_web_page_preview: true });
+      await sendRich(chatId, caseCardRich(info), caseCardText(info), caseKeyboard(info));
       return;
     }
-    await api.sendMessage({
-      chat_id: chatId,
-      text: caseListText(matches, arg),
-      reply_markup: ALL_CASES_KEYBOARD,
-      disable_web_page_preview: true,
-    });
+    await sendRich(chatId, caseListRich(matches, arg), caseListText(matches, arg), ALL_CASES_KEYBOARD);
     return;
   }
   const cmd = /^\/(rating|top|week)(@\w+)?(\s|$)/.exec(text);
