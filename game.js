@@ -36,6 +36,7 @@
     { id: 'cards', label: 'Карточки дел' },
     { id: 'daily', label: 'След дня' },
     { id: 'trophies', label: 'Награды сыщика' },
+    { id: 'dossier', label: 'Досье сыщика' },
     { id: 'rating', label: 'Рейтинг сыщиков' },
   ];
   const LEVEL_ART = typeof window.levelArt === 'function' ? window.levelArt : null;
@@ -1042,6 +1043,7 @@
       if (level && isUnlocked(level)) return '#kuzia/' + level.id;
     }
     if (raw === 'cases' || raw === 'archive') return '#' + raw;
+    if (raw === 'dossier') return '#archive/dossier';
     if (raw === 'rating' || raw === 'rating_week') {
       pendingRatingScope = raw === 'rating_week' ? 'week' : 'all';
       return '#archive/rating';
@@ -3694,6 +3696,232 @@
     submitDailyAnswer(info, choice);
   }
 
+  // ── «Досье сыщика»: звание, прогресс, живые места в рейтинге и награды ──
+  const DOSSIER_RANKS = [
+    { at: 0, title: 'Начинающий сыщик' },
+    { at: 10, title: 'Стажёр сыска' },
+    { at: 30, title: 'Младший сыщик' },
+    { at: 60, title: 'Сыщик' },
+    { at: 100, title: 'Старший сыщик' },
+    { at: 150, title: 'Инспектор сыска' },
+    { at: 220, title: 'Мастер сыска' },
+    { at: 300, title: 'Легенда Петербурга' },
+  ];
+  const dossierRemote = { loading: false, loaded: false, failed: false, data: null };
+
+  function dossierRankFor(closed) {
+    let idx = 0;
+    for (let i = 0; i < DOSSIER_RANKS.length; i += 1) {
+      if (closed >= DOSSIER_RANKS[i].at) idx = i;
+    }
+    const current = DOSSIER_RANKS[idx];
+    const next = DOSSIER_RANKS[idx + 1] || null;
+    const span = next ? next.at - current.at : 1;
+    const done = next ? Math.min(span, Math.max(0, closed - current.at)) : 1;
+    return {
+      idx,
+      current,
+      next,
+      remaining: next ? Math.max(0, next.at - closed) : 0,
+      pct: next ? Math.round((done / span) * 100) : 100,
+    };
+  }
+
+  function dossierName() {
+    const u = tgUser();
+    return u && u.first_name ? String(u.first_name).trim().slice(0, 16) : '';
+  }
+
+  function dossierDateLabel(ts) {
+    const d = new Date(ts);
+    if (!Number.isFinite(d.getTime())) return '';
+    const base = `${d.getDate()} ${MONTHS_GEN[d.getMonth()]}`;
+    return d.getFullYear() === new Date().getFullYear() ? base : `${base} ${d.getFullYear()}`;
+  }
+
+  function dossierLiveHTML() {
+    if (!isTg() || !tgServerless()) {
+      return `<div class="dossier-live-card is-offline">
+        <span class="dossier-live-kicker">Живой рейтинг</span>
+        <p>Место в общем зачёте доступно в Telegram Mini App — в браузере прогресс хранится только на этом устройстве.</p>
+        <div class="dossier-live-actions"><button class="dossier-link-btn" type="button" data-action="archive-tab" data-tab="rating">Открыть рейтинг</button></div>
+      </div>`;
+    }
+    if (dossierRemote.loaded && dossierRemote.data && Array.isArray(dossierRemote.data.top)) {
+      const data = dossierRemote.data;
+      const me = data.me;
+      const actions = `<div class="dossier-live-actions">
+        <button class="dossier-link-btn" type="button" data-action="refresh-dossier">Обновить</button>
+        <button class="dossier-link-btn" type="button" data-action="archive-tab" data-tab="rating">Весь рейтинг</button>
+      </div>`;
+      if (!me) {
+        return `<div class="dossier-live-card">
+          <span class="dossier-live-kicker">Живой рейтинг</span>
+          <p><b>Пока нет места в общем зачёте.</b> Закройте первое дело — и оно появится в общей таблице сыщиков.</p>
+          ${actions}
+        </div>`;
+      }
+      const players = Math.max(0, Math.floor(Number(data.players)) || 0);
+      const closedMe = Math.max(0, Math.floor(Number(me.closed)) || 0);
+      const starsMe = Math.max(0, Math.floor(Number(me.stars)) || 0);
+      const note = me.rank === 1
+        ? 'Вы возглавляете общий зачёт сыщиков.'
+        : me.rank <= 3 ? 'Вы в тройке лучших сыщиков.' : 'Каждое закрытое дело поднимает вас выше.';
+      return `<div class="dossier-live-card is-ok">
+        <span class="dossier-live-kicker">Живой рейтинг</span>
+        <div class="dossier-place"><b>#${me.rank}</b><span>из ${players} ${pluralWord(players, 'сыщика', 'сыщиков', 'сыщиков')}</span></div>
+        <p>${closedMe} ${pluralWord(closedMe, 'дело', 'дела', 'дел')} · ${starsMe} ${pluralWord(starsMe, 'звезда', 'звезды', 'звёзд')}. ${note}</p>
+        ${actions}
+      </div>`;
+    }
+    if (dossierRemote.failed) {
+      return `<div class="dossier-live-card is-error">
+        <span class="dossier-live-kicker">Живой рейтинг</span>
+        <p>Сервер не ответил — место в зачёте пока не получено.</p>
+        <div class="dossier-live-actions"><button class="dossier-link-btn" type="button" data-action="refresh-dossier">Повторить</button></div>
+      </div>`;
+    }
+    return `<div class="dossier-live-card is-loading">
+      <span class="dossier-live-kicker">Живой рейтинг</span>
+      <p>Смотрим ваше место в общем зачёте…</p>
+    </div>`;
+  }
+
+  function loadDossierRemote(force) {
+    if (!document.querySelector('[data-dossier-live]')) return;
+    if (!isTg() || !tgServerless()) return;
+    if (!force && (dossierRemote.loading || dossierRemote.loaded)) return;
+    const paint = () => {
+      const box = document.querySelector('[data-dossier-live]');
+      if (box) box.innerHTML = dossierLiveHTML();
+    };
+    dossierRemote.loading = true;
+    dossierRemote.loaded = false;
+    dossierRemote.failed = false;
+    paint();
+    serverCall('leaderboard', {}, 7000).then((res) => {
+      dossierRemote.loading = false;
+      const ok = !!(res && Array.isArray(res.top));
+      dossierRemote.loaded = ok;
+      dossierRemote.failed = !ok;
+      dossierRemote.data = ok ? res : null;
+      paint();
+    });
+  }
+
+  function shareDossier() {
+    const closed = closedCount();
+    const stars = starsTotal();
+    const unlocked = TROPHY_DEFS.filter(trophyUnlocked).length;
+    const rank = dossierRankFor(closed).current.title;
+    const link = 'https://t.me/Averin_Game_bot?startapp=dossier';
+    const text = `Моё досье в «Граф Аверин · Уютные дела»: звание «${rank}», ${closed} ${pluralWord(closed, 'закрытое дело', 'закрытых дела', 'закрытых дел')}, ${stars} ${pluralWord(stars, 'звезда', 'звезды', 'звёзд')} и ${unlocked} ${pluralWord(unlocked, 'награда', 'награды', 'наград')}. Присоединяйтесь к расследованиям!`;
+    const url = 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(text);
+    const t = tgApp();
+    try {
+      if (t && typeof t.openTelegramLink === 'function') { t.openTelegramLink(url); return; }
+      if (t && typeof t.openLink === 'function') { t.openLink(url); return; }
+    } catch (err) { /* ignore */ }
+    window.open(url, '_blank', 'noopener');
+  }
+
+  function dossierPanelHTML() {
+    const closed = closedCount();
+    const stars = starsTotal();
+    const secrets = secretsFoundCount();
+    const bonuses = bonusesFoundCount();
+    const kuzia = kuziaWinsCount();
+    const ny = nyClosedCount();
+    const solved = dailySolvedCount();
+    const today = dailyToday();
+    const streak = dailyCurrentStreak(today.key, today.n);
+    const totalTrophies = TROPHY_DEFS.length;
+    const unlocked = TROPHY_DEFS.filter(trophyUnlocked).length;
+    const rank = dossierRankFor(closed);
+    const ringPct = Math.max(0, Math.min(100, Math.round((closed / Math.max(1, LEVELS.length)) * 100)));
+    const name = dossierName();
+    const pctOf = (a, b) => (b > 0 ? Math.round((a / b) * 100) : 0);
+
+    const lockedTrophies = TROPHY_DEFS.map((t) => ({ t, v: trophyValue(t) }))
+      .filter((x) => !trophyUnlocked(x.t))
+      .sort((a, b) => (a.t.target - a.v) / a.t.target - (b.t.target - b.v) / b.t.target)
+      .slice(0, 3);
+    const nearestHTML = lockedTrophies.length
+      ? lockedTrophies.map(({ t, v }) => `<li class="dossier-goal">
+          <span class="dossier-goal-ico" aria-hidden="true">${iconSvg(t.icon)}</span>
+          <div class="dossier-goal-body">
+            <div class="dossier-goal-top"><b>${escHtml(t.title)}</b><span>${v} / ${t.target}</span></div>
+            <div class="dossier-goal-bar" aria-hidden="true"><i style="width:${pctOf(v, t.target)}%"></i></div>
+            <p>${escHtml(t.text)}</p>
+          </div>
+        </li>`).join('')
+      : `<li class="dossier-empty is-done">${UI.crown || ''}<span>Все ${totalTrophies} наград собраны — коллекция полна.</span></li>`;
+
+    const recent = Object.keys(state.trophies || {})
+      .map((id) => ({ def: TROPHY_DEFS.find((x) => x.id === id), at: Number(state.trophies[id]) || 0 }))
+      .filter((x) => x.def)
+      .sort((a, b) => b.at - a.at)
+      .slice(0, 5);
+    const recentHTML = recent.length
+      ? recent.map((x) => `<li class="dossier-award">
+          <span class="dossier-award-ico" aria-hidden="true">${iconSvg(x.def.icon)}</span>
+          <div class="dossier-award-body"><b>${escHtml(x.def.title)}</b><span>${escHtml(x.def.text)}</span></div>
+          <span class="dossier-award-date">${escHtml(dossierDateLabel(x.at))}</span>
+        </li>`).join('')
+      : `<li class="dossier-empty">${UI.sparkle || ''}<span>Пока ни одной награды — закройте первое дело, и первая медаль появится здесь.</span></li>`;
+
+    const tile = (icon, label, value, sub) => `<div class="dossier-stat">
+      <span class="dossier-stat-ico" aria-hidden="true">${iconSvg(icon)}</span>
+      <div class="dossier-stat-body"><b>${value}</b><span>${label}</span><em>${sub}</em></div>
+    </div>`;
+    const stats = [
+      tile('magnifier', 'дел закрыто', `${closed} / ${LEVELS.length}`, `${pctOf(closed, LEVELS.length)}%`),
+      tile('orb', 'звёзд собрано', `${stars} / ${LEVELS.length * 3}`, `${pctOf(stars, LEVELS.length * 3)}%`),
+      tile('casket', 'находок Кузи', `${secrets} / ${LEVELS.length}`, `${pctOf(secrets, LEVELS.length)}%`),
+      tile('paw', 'секретов кошек', `${bonuses} / ${BONUSES.length}`, `${pctOf(bonuses, BONUSES.length)}%`),
+      tile('fish', 'побед в «Три в ряд»', `${kuzia} / ${LEVELS.length}`, `${pctOf(kuzia, LEVELS.length)}%`),
+      tile('bell', 'зимних дел', `${ny} / ${NY_LEVELS.length}`, `${pctOf(ny, NY_LEVELS.length)}%`),
+      tile('candle', 'след дня', `${solved}`, `серия ${streak} ${pluralWord(streak, 'день', 'дня', 'дней')}`),
+      tile('cup', 'наград открыто', `${unlocked} / ${totalTrophies}`, `${pctOf(unlocked, totalTrophies)}%`),
+    ].join('');
+
+    return `<div class="section-head"><h2>Досье сыщика</h2><p>Личное дело, звание и прогресс одним взглядом: дела, звёзды, находки, награды и место в общем зачёте.</p></div>
+      <div class="dossier-layout">
+        <article class="dossier-hero-card">
+          <div class="dossier-hero-main">
+            <div class="dossier-ring" style="--p:${ringPct}%" role="img" aria-label="Закрыто ${closed} из ${LEVELS.length} дел">
+              <div class="dossier-ring-in"><b>${closed}</b><span>из ${LEVELS.length} дел</span></div>
+            </div>
+            <div class="dossier-hero-body">
+              <span class="dossier-kicker">Личное досье${name ? ` · ${escHtml(name)}` : ''}</span>
+              <h3>${escHtml(rank.current.title)}</h3>
+              <p class="dossier-rank-line">${rank.next
+                ? `До звания «${escHtml(rank.next.title)}» осталось ${rank.remaining} ${pluralWord(rank.remaining, 'дело', 'дела', 'дел')}.`
+                : 'Высшее звание: все 300 дел закрыты.'}</p>
+              <div class="dossier-rank-bar" aria-hidden="true"><i style="width:${rank.pct}%"></i></div>
+              <div class="dossier-rank-ends"><span>${escHtml(rank.current.title)}</span><span>${rank.next ? escHtml(rank.next.title) : 'Вершина'}</span></div>
+              <div class="dossier-hero-actions">
+                <button class="btn btn-sm btn-primary" type="button" data-action="share-dossier">${UI.share || ''}<span>Поделиться досье</span></button>
+                <button class="btn btn-sm btn-ghost" type="button" data-action="archive-tab" data-tab="trophies">${UI.crown || ''}<span>Награды</span></button>
+              </div>
+            </div>
+          </div>
+          <div class="dossier-live" data-dossier-live>${dossierLiveHTML()}</div>
+        </article>
+        <div class="dossier-stats">${stats}</div>
+        <div class="dossier-cols">
+          <section class="dossier-card">
+            <h4>Последние победы</h4>
+            <ul class="dossier-awards">${recentHTML}</ul>
+          </section>
+          <section class="dossier-card">
+            <h4>Ближайшие награды</h4>
+            <ul class="dossier-goals">${nearestHTML}</ul>
+          </section>
+        </div>
+      </div>`;
+  }
+
   function archiveHTML(tab) {
     const active = ARCHIVE_TABS.some((t) => t.id === tab) ? tab : 'lore';
     const closed = closedCount();
@@ -3758,7 +3986,7 @@
           <div>
             <p class="eyebrow" style="color:#8a6432">Дневник сыщика</p>
             <h1 class="archive-title">Записки о делах</h1>
-            <p class="archive-lead">Девять разделов дневника: находки Кузи, 20 секретов Сеи и Фриды, выводы сыщика по книге, партии в «Кузины расследования», роман в 300 многостраничных рассказах, карточки дел, след дня, награды сыщика и живой рейтинг. Переключайте вкладки — всё, что найдено, собрано и разгадано, остаётся под рукой.</p>
+            <p class="archive-lead">Десять разделов дневника: находки Кузи, 20 секретов Сеи и Фриды, выводы сыщика по книге, партии в «Кузины расследования», роман в 300 многостраничных рассказах, карточки дел, след дня, награды сыщика, личное досье и живой рейтинг. Переключайте вкладки — всё, что найдено, собрано и разгадано, остаётся под рукой.</p>
           </div>
           <div class="archive-stats">
             ${stats.map((s) => `<div class="archive-stat"><b>${s[0]}</b><span>${s[1]}</span></div>`).join('')}
@@ -3791,6 +4019,7 @@
             : `<div class="case-card-empty"><span class="case-card-empty-ico">${UI.lock}</span><p><b>Карточек пока нет.</b> Пройдите комнату первого дела — и карточка появится здесь.</p></div>`}`)}
         ${panel('daily', 'След дня', dailyPanelHTML())}
         ${panel('trophies', 'Награды сыщика', trophyPanelHTML())}
+        ${panel('dossier', 'Досье сыщика', dossierPanelHTML())}
         ${panel('rating', 'Рейтинг сыщиков', `
           <div class="section-head"><h2>Рейтинг сыщиков</h2><p>Живая таблица Telegram-игроков: закрытые дела, звёзды и находки. Сводка хранится в защищённом serverless-хранилище (KV) и привязана к проверенному Telegram ID.</p></div>
           <div class="rating-board" data-rating>${ratingSkeletonHTML()}</div>`)}
@@ -4034,6 +4263,7 @@
     window.scrollTo(0, 0);
     setupLists();
     if (tab === 'daily') loadDailyRemote(false);
+    if (tab === 'dossier') loadDossierRemote(false);
   }
 
   /* ─────────────── Ленивая подгрузка списков дел и дневника ─────────────── */
@@ -6213,6 +6443,8 @@
         break;
       }
       case 'share-rating': sfx.click(); shareRating(); break;
+      case 'share-dossier': sfx.click(); shareDossier(); break;
+      case 'refresh-dossier': sfx.click(); loadDossierRemote(true); break;
       case 'daily-choice': answerDaily(Number(actEl.dataset.choice)); break;
       case 'card-open': openCardModal(actEl.dataset.level); break;
       case 'secret': openSecret(actEl); break;
@@ -6541,6 +6773,7 @@
       setupLists();
       centerActiveArchiveTab();
       if (route.tab === 'daily') loadDailyRemote(false);
+      if (route.tab === 'dossier') loadDossierRemote(false);
     } else {
       currentRoute = { name: 'home' };
       if (location.hash !== '#home') history.replaceState(null, '', '#home');
