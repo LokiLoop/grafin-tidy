@@ -4099,7 +4099,7 @@
         <div class="quests-head-main">
           <h4>Поручения Кузи</h4>
           <p class="quests-sub">Три дела на сегодня — они одинаковы для всех сыщиков и сменяются в полночь по Москве. Выполните поручение и заберите печать Кузи.</p>
-          <span class="quests-reset" title="Новые поручения появятся в полночь по Москве">${iconSvg('clock')}<span>Новые через</span><b data-quests-reset-time>${questResetTime()}</b></span>
+          <span class="quests-reset" title="Новые поручения появятся в полночь по Москве">${iconSvg('clock')}<span>Новые через</span> <b data-quests-reset-time>${questResetTime()}</b></span>
         </div>
         <div class="quests-stamps" aria-live="polite">
           <span class="quests-stamp-ico" aria-hidden="true">${iconSvg('stamp')}</span>
